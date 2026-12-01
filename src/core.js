@@ -1,6 +1,7 @@
 // Shared core: finds <video> elements, overlays two subtitle tracks with a
-// small control panel. Storage-agnostic — relies on window.DualSubsStorage,
-// which each adapter (webext / userscript) sets up before this file runs.
+// compact glassmorphism HUD, free Drag-and-Drop positioning, and auto-fade.
+// Storage-agnostic — relies on window.DualSubsStorage, which each adapter
+// (webext / userscript) sets up before this file runs.
 
 (async function () {
   'use strict';
@@ -11,7 +12,7 @@
   }
   window.__dualSubsInitialized = true;
 
-    if (window.top === window) {
+  if (window.top === window) {
     window.addEventListener('message', (e) => {
       if (e.data?.type === 'dualsubs:get-site' && e.source) {
         e.source.postMessage({ type: 'dualsubs:site' }, '*');
@@ -104,7 +105,7 @@
       };
       window.addEventListener('message', onMessage);
       window.top.postMessage({ type: 'dualsubs:get-title' }, '*');
-      setTimeout(() => finish(guessTitleFromPage()), 500); // no reply — use our own title
+      setTimeout(() => finish(guessTitleFromPage()), 500);
     });
   }
 
@@ -118,37 +119,850 @@
     });
   }
 
+  // ---------- inline SVG icons ----------
+  const ICONS = {
+    cc: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="3"/><path d="M10 10.5a2 2 0 1 0 0 3"/><path d="M16.5 10.5a2 2 0 1 0 0 3"/></svg>',
+    folder: '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>',
+    clock: '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
+    sliders: '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M4 17h16"/><circle cx="9" cy="7" r="2.2" fill="currentColor"/><circle cx="15" cy="17" r="2.2" fill="currentColor"/></svg>',
+    upload: '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V4"/><path d="m7 9 5-5 5 5"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>',
+    search: '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>',
+    check: '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 13l4 4L19 7"/></svg>',
+    trash: '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg>',
+    close: '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18M6 6l12 12"/></svg>',
+    reset: '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>',
+    type: '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7V5h16v2"/><path d="M12 5v14"/><path d="M9 19h6"/></svg>',
+    minus: '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M5 12h14"/></svg>',
+    plus: '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>',
+    grip: '<svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><circle cx="9" cy="6" r="1.6"/><circle cx="15" cy="6" r="1.6"/><circle cx="9" cy="12" r="1.6"/><circle cx="15" cy="12" r="1.6"/><circle cx="9" cy="18" r="1.6"/><circle cx="15" cy="18" r="1.6"/></svg>',
+    external: '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 5h5v5"/><path d="M10 14 19 5"/><path d="M19 14v5H5V5h5"/></svg>'
+  };
+
+  function createIcon(name) {
+    const span = document.createElement('span');
+    span.className = 'ds-icon';
+    span.innerHTML = ICONS[name] || '';
+    return span;
+  }
+
+  // ---------- scoped modern dark theme CSS ----------
+  function injectStyles() {
+    if (document.getElementById('dualsubs-styles')) return;
+    const style = document.createElement('style');
+    style.id = 'dualsubs-styles';
+    style.textContent = `
+      .ds-ui, .ds-ui * {
+        box-sizing: border-box;
+        font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      }
+
+      .ds-icon {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
+        line-height: 1;
+      }
+
+      /* Auto-fade state for HUD controls */
+      .ds-hud-control {
+        opacity: 1;
+        transition: opacity 0.25s ease, transform 0.2s ease, background-color 0.15s ease, border-color 0.15s ease;
+      }
+      .ds-hud-control.ds-faded {
+        opacity: 0 !important;
+        pointer-events: none !important;
+      }
+
+      /* Toggle CC button */
+      .ds-btn {
+        position: fixed;
+        z-index: 2147483647;
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        height: 32px;
+        padding: 0 10px;
+        background: rgba(18, 18, 18, 0.8);
+        backdrop-filter: blur(12px);
+        -webkit-backdrop-filter: blur(12px);
+        border: 1px solid rgba(255, 255, 255, 0.08);
+        border-radius: 10px;
+        color: #f4f4f5;
+        font-size: 12px;
+        font-weight: 600;
+        letter-spacing: 0.02em;
+        cursor: pointer;
+        user-select: none;
+        pointer-events: auto;
+        box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
+      }
+      .ds-btn:hover {
+        background: rgba(32, 32, 36, 0.9);
+        border-color: rgba(255, 255, 255, 0.16);
+      }
+      .ds-btn:active {
+        transform: scale(0.96);
+      }
+      .ds-btn-dot {
+        width: 6px;
+        height: 6px;
+        border-radius: 999px;
+        background: rgba(255, 255, 255, 0.28);
+        transition: background-color 0.2s ease, box-shadow 0.2s ease;
+      }
+      .ds-btn.ds-active .ds-btn-dot {
+        background: #60a5fa;
+        box-shadow: 0 0 8px rgba(96, 165, 250, 0.75);
+      }
+      .ds-btn.ds-off {
+        color: #a1a1aa;
+      }
+
+      /* Main HUD overlay panel */
+      .ds-panel {
+        position: fixed;
+        z-index: 2147483647;
+        width: 296px;
+        background: rgba(18, 18, 18, 0.8);
+        backdrop-filter: blur(12px);
+        -webkit-backdrop-filter: blur(12px);
+        border: 1px solid rgba(255, 255, 255, 0.08);
+        border-radius: 12px;
+        color: #f4f4f5;
+        font-size: 12.5px;
+        line-height: 1.4;
+        display: none;
+        flex-direction: column;
+        overflow: hidden;
+        pointer-events: auto;
+        box-shadow: 0 14px 40px rgba(0, 0, 0, 0.55);
+      }
+      .ds-panel.ds-open {
+        display: flex;
+      }
+
+      .ds-panel-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 10px 12px 8px;
+        border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+      }
+      .ds-panel-title {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        font-size: 12.5px;
+        font-weight: 600;
+        color: #f4f4f5;
+        letter-spacing: 0.01em;
+      }
+      .ds-icon-btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 24px;
+        height: 24px;
+        padding: 0;
+        border: 1px solid transparent;
+        border-radius: 7px;
+        background: transparent;
+        color: #a1a1aa;
+        cursor: pointer;
+        transition: background-color 0.15s ease, color 0.15s ease, transform 0.1s ease;
+      }
+      .ds-icon-btn:hover {
+        background: rgba(255, 255, 255, 0.08);
+        color: #f4f4f5;
+      }
+      .ds-icon-btn:active {
+        transform: scale(0.92);
+      }
+
+      /* Segmented tab bar */
+      .ds-tabs {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 4px;
+        padding: 8px 10px 0;
+      }
+      .ds-tab {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 5px;
+        padding: 6px 6px;
+        border: 1px solid transparent;
+        border-radius: 8px;
+        background: transparent;
+        color: #a1a1aa;
+        font-size: 11.5px;
+        font-weight: 500;
+        cursor: pointer;
+        transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+        white-space: nowrap;
+      }
+      .ds-tab:hover {
+        color: #e4e4e7;
+        background: rgba(255, 255, 255, 0.05);
+      }
+      .ds-tab.ds-tab-active {
+        color: #f4f4f5;
+        background: rgba(255, 255, 255, 0.11);
+        border-color: rgba(255, 255, 255, 0.08);
+      }
+
+      /* Panel body */
+      .ds-panel-body {
+        padding: 10px;
+        overflow-y: auto;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
+      .ds-panel-body::-webkit-scrollbar,
+      .ds-modal-list::-webkit-scrollbar {
+        width: 5px;
+      }
+      .ds-panel-body::-webkit-scrollbar-thumb,
+      .ds-modal-list::-webkit-scrollbar-thumb {
+        background: rgba(255, 255, 255, 0.16);
+        border-radius: 999px;
+      }
+
+      .ds-tab-pane {
+        display: none;
+        flex-direction: column;
+        gap: 8px;
+      }
+      .ds-tab-pane.ds-pane-active {
+        display: flex;
+      }
+
+      /* Cards inside HUD */
+      .ds-card {
+        background: rgba(255, 255, 255, 0.035);
+        border: 1px solid rgba(255, 255, 255, 0.06);
+        border-radius: 10px;
+        padding: 9px 10px;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
+      .ds-card-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+      }
+      .ds-badge {
+        display: inline-flex;
+        align-items: center;
+        padding: 2px 6px;
+        border-radius: 5px;
+        background: rgba(255, 255, 255, 0.08);
+        color: #e4e4e7;
+        font-size: 10px;
+        font-weight: 700;
+        letter-spacing: 0.05em;
+        text-transform: uppercase;
+        flex-shrink: 0;
+      }
+      .ds-file-status {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        font-size: 11px;
+        color: #71717a;
+        min-width: 0;
+        overflow: hidden;
+      }
+      .ds-file-status.ds-loaded {
+        color: #93c5fd;
+      }
+      .ds-file-name {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      .ds-btn-group {
+        display: flex;
+        gap: 6px;
+      }
+      .ds-action-btn {
+        flex: 1;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+        height: 30px;
+        padding: 0 10px;
+        border: 1px solid rgba(255, 255, 255, 0.08);
+        border-radius: 8px;
+        background: rgba(255, 255, 255, 0.06);
+        color: #e4e4e7;
+        font-size: 11.5px;
+        font-weight: 500;
+        cursor: pointer;
+        transition: background-color 0.15s ease, border-color 0.15s ease, transform 0.1s ease;
+        white-space: nowrap;
+      }
+      .ds-action-btn:hover {
+        background: rgba(255, 255, 255, 0.12);
+        border-color: rgba(255, 255, 255, 0.15);
+        color: #ffffff;
+      }
+      .ds-action-btn:active {
+        transform: scale(0.97);
+      }
+      .ds-action-btn.ds-danger {
+        color: #fca5a5;
+        background: rgba(239, 68, 68, 0.08);
+        border-color: rgba(239, 68, 68, 0.18);
+      }
+      .ds-action-btn.ds-danger:hover {
+        background: rgba(239, 68, 68, 0.16);
+        border-color: rgba(239, 68, 68, 0.32);
+        color: #fecaca;
+      }
+
+      /* Compact numeric stepper for Sync tab */
+      .ds-stepper {
+        display: grid;
+        grid-template-columns: 38px 36px 1fr 36px 38px;
+        gap: 4px;
+        align-items: center;
+      }
+      .ds-step-btn {
+        height: 28px;
+        padding: 0;
+        border: 1px solid rgba(255, 255, 255, 0.08);
+        border-radius: 7px;
+        background: rgba(255, 255, 255, 0.06);
+        color: #e4e4e7;
+        font-size: 11px;
+        font-weight: 500;
+        cursor: pointer;
+        transition: background-color 0.15s ease, transform 0.1s ease;
+      }
+      .ds-step-btn:hover {
+        background: rgba(255, 255, 255, 0.14);
+        color: #fff;
+      }
+      .ds-step-btn:active {
+        transform: scale(0.95);
+      }
+      .ds-stepper-input-wrap {
+        position: relative;
+        display: flex;
+        align-items: center;
+      }
+      .ds-stepper-input {
+        width: 100%;
+        height: 28px;
+        padding: 0 16px 0 6px;
+        border: 1px solid rgba(255, 255, 255, 0.1);
+        border-radius: 7px;
+        background: rgba(0, 0, 0, 0.35);
+        color: #f4f4f5;
+        font-size: 12px;
+        font-weight: 600;
+        text-align: center;
+        outline: none;
+        font-variant-numeric: tabular-nums;
+      }
+      .ds-stepper-input:focus {
+        border-color: rgba(255, 255, 255, 0.28);
+        background: rgba(0, 0, 0, 0.5);
+      }
+      .ds-stepper-unit {
+        position: absolute;
+        right: 6px;
+        font-size: 10.5px;
+        color: #71717a;
+        pointer-events: none;
+      }
+
+      /* Appearance tab: range slider & toggles */
+      .ds-slider-row {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+      .ds-range {
+        flex: 1;
+        -webkit-appearance: none;
+        appearance: none;
+        height: 4px;
+        border-radius: 999px;
+        background: rgba(255, 255, 255, 0.14);
+        outline: none;
+        cursor: pointer;
+      }
+      .ds-range::-webkit-slider-thumb {
+        -webkit-appearance: none;
+        appearance: none;
+        width: 14px;
+        height: 14px;
+        border-radius: 50%;
+        background: #f4f4f5;
+        border: 2px solid #18181b;
+        box-shadow: 0 1px 4px rgba(0, 0, 0, 0.5);
+        cursor: pointer;
+        transition: transform 0.12s ease;
+      }
+      .ds-range::-webkit-slider-thumb:hover {
+        transform: scale(1.15);
+      }
+      .ds-range::-moz-range-thumb {
+        width: 14px;
+        height: 14px;
+        border-radius: 50%;
+        background: #f4f4f5;
+        border: 2px solid #18181b;
+        box-shadow: 0 1px 4px rgba(0, 0, 0, 0.5);
+        cursor: pointer;
+      }
+      .ds-pill-value {
+        font-size: 11px;
+        font-weight: 600;
+        color: #e4e4e7;
+        background: rgba(255, 255, 255, 0.08);
+        padding: 2px 7px;
+        border-radius: 6px;
+        font-variant-numeric: tabular-nums;
+      }
+
+      .ds-toggle-list {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+      }
+      .ds-toggle-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 6px 4px;
+        border-radius: 8px;
+        cursor: pointer;
+        user-select: none;
+        transition: background-color 0.15s ease;
+      }
+      .ds-toggle-row:hover {
+        background: rgba(255, 255, 255, 0.04);
+      }
+      .ds-toggle-label {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        font-size: 12px;
+        color: #e4e4e7;
+      }
+      .ds-kbd {
+        font-size: 10px;
+        padding: 1px 5px;
+        border-radius: 4px;
+        background: rgba(255, 255, 255, 0.07);
+        border: 1px solid rgba(255, 255, 255, 0.08);
+        color: #a1a1aa;
+      }
+      .ds-switch {
+        position: relative;
+        width: 34px;
+        height: 19px;
+        flex-shrink: 0;
+      }
+      .ds-switch input {
+        opacity: 0;
+        width: 0;
+        height: 0;
+        position: absolute;
+      }
+      .ds-switch-track {
+        position: absolute;
+        inset: 0;
+        border-radius: 999px;
+        background: rgba(255, 255, 255, 0.14);
+        border: 1px solid rgba(255, 255, 255, 0.08);
+        transition: background-color 0.2s ease, border-color 0.2s ease;
+      }
+      .ds-switch-track::after {
+        content: '';
+        position: absolute;
+        top: 2px;
+        left: 2px;
+        width: 13px;
+        height: 13px;
+        border-radius: 50%;
+        background: #d4d4d8;
+        transition: transform 0.2s ease, background-color 0.2s ease;
+      }
+      .ds-switch input:checked + .ds-switch-track {
+        background: #f4f4f5;
+        border-color: #f4f4f5;
+      }
+      .ds-switch input:checked + .ds-switch-track::after {
+        transform: translateX(15px);
+        background: #111113;
+      }
+
+      .ds-hint {
+        font-size: 11px;
+        color: #71717a;
+        line-height: 1.35;
+      }
+
+      /* Subtitle overlay & Drag-and-Drop */
+      .ds-sub-wrap {
+        position: fixed;
+        pointer-events: none;
+        z-index: 2147483646;
+        overflow: visible;
+      }
+      .ds-track {
+        position: absolute;
+        transform: translate(-50%, -50%);
+        max-width: 90%;
+        pointer-events: auto;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+      .ds-track.ds-track-hidden {
+        visibility: hidden;
+        pointer-events: none;
+      }
+      .ds-sub-text {
+        color: #ffffff;
+        background: rgba(0, 0, 0, 0.68);
+        padding: 4px 12px;
+        border-radius: 6px;
+        line-height: 1.35;
+        text-align: center;
+        text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9);
+        white-space: pre-line;
+        border: 1px solid transparent;
+        transition: border-color 0.15s ease, background-color 0.15s ease;
+      }
+      .ds-sub-wrap.ds-alt-held .ds-sub-text {
+        cursor: grab;
+        border-color: rgba(255, 255, 255, 0.22);
+      }
+      .ds-track.ds-dragging .ds-sub-text {
+        cursor: grabbing !important;
+        border-color: rgba(255, 255, 255, 0.42);
+        background: rgba(18, 18, 18, 0.82);
+        user-select: none;
+      }
+      .ds-drag-handle {
+        position: absolute;
+        left: -26px;
+        top: 50%;
+        transform: translateY(-50%);
+        width: 22px;
+        height: 26px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        border-radius: 7px;
+        background: rgba(18, 18, 18, 0.82);
+        backdrop-filter: blur(8px);
+        -webkit-backdrop-filter: blur(8px);
+        border: 1px solid rgba(255, 255, 255, 0.14);
+        color: #e4e4e7;
+        cursor: grab;
+        opacity: 0;
+        pointer-events: none;
+        transition: opacity 0.18s ease, background-color 0.15s ease;
+        box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
+      }
+      .ds-drag-handle::after {
+        content: '';
+        position: absolute;
+        top: -4px;
+        bottom: -4px;
+        right: -8px;
+        width: 10px;
+      }
+      .ds-track:hover .ds-drag-handle,
+      .ds-track.ds-dragging .ds-drag-handle {
+        opacity: 1;
+        pointer-events: auto;
+      }
+      .ds-drag-handle:hover {
+        background: rgba(38, 38, 42, 0.95);
+        color: #ffffff;
+      }
+      .ds-track.ds-dragging .ds-drag-handle {
+        cursor: grabbing;
+      }
+      .ds-drag-coords {
+        position: absolute;
+        top: -26px;
+        left: 50%;
+        transform: translateX(-50%);
+        padding: 2px 7px;
+        border-radius: 6px;
+        background: rgba(18, 18, 18, 0.88);
+        border: 1px solid rgba(255, 255, 255, 0.12);
+        color: #e4e4e7;
+        font-size: 10.5px;
+        font-weight: 600;
+        font-variant-numeric: tabular-nums;
+        white-space: nowrap;
+        opacity: 0;
+        pointer-events: none;
+        transition: opacity 0.15s ease;
+      }
+      .ds-track.ds-dragging .ds-drag-coords {
+        opacity: 1;
+      }
+
+      /* Modals (Auto-find, Results, Zip picker) */
+      .ds-modal-overlay {
+        position: fixed;
+        inset: 0;
+        z-index: 2147483647;
+        background: rgba(0, 0, 0, 0.62);
+        backdrop-filter: blur(4px);
+        -webkit-backdrop-filter: blur(4px);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 16px;
+      }
+      .ds-modal {
+        width: 360px;
+        max-width: 100%;
+        max-height: 75vh;
+        background: rgba(18, 18, 18, 0.88);
+        backdrop-filter: blur(12px);
+        -webkit-backdrop-filter: blur(12px);
+        border: 1px solid rgba(255, 255, 255, 0.08);
+        border-radius: 12px;
+        color: #f4f4f5;
+        padding: 16px;
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+        box-shadow: 0 20px 50px rgba(0, 0, 0, 0.6);
+      }
+      .ds-modal.ds-modal-wide {
+        width: 440px;
+      }
+      .ds-modal-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+      }
+      .ds-modal-title {
+        font-size: 14px;
+        font-weight: 600;
+        color: #f4f4f5;
+      }
+      .ds-field {
+        width: 100%;
+        height: 36px;
+        padding: 0 10px;
+        border-radius: 8px;
+        border: 1px solid rgba(255, 255, 255, 0.1);
+        background: rgba(255, 255, 255, 0.05);
+        color: #f4f4f5;
+        font-size: 13px;
+        outline: none;
+        transition: border-color 0.15s ease, background-color 0.15s ease;
+      }
+      .ds-field:focus {
+        border-color: rgba(255, 255, 255, 0.28);
+        background: rgba(255, 255, 255, 0.08);
+      }
+      .ds-field option {
+        background: #18181b;
+        color: #f4f4f5;
+      }
+      .ds-link {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        color: #a1a1aa;
+        font-size: 11.5px;
+        text-decoration: none;
+        width: fit-content;
+        transition: color 0.15s ease;
+      }
+      .ds-link:hover {
+        color: #f4f4f5;
+        text-decoration: underline;
+      }
+      .ds-modal-status {
+        font-size: 12px;
+        min-height: 16px;
+        color: #a1a1aa;
+      }
+      .ds-modal-status.ds-error {
+        color: #fca5a5;
+      }
+      .ds-modal-list {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        overflow-y: auto;
+        max-height: 45vh;
+      }
+      .ds-list-item {
+        padding: 8px 10px;
+        border-radius: 8px;
+        border: 1px solid transparent;
+        background: rgba(255, 255, 255, 0.03);
+        color: #e4e4e7;
+        font-size: 12.5px;
+        cursor: pointer;
+        word-break: break-word;
+        transition: background-color 0.15s ease, border-color 0.15s ease;
+      }
+      .ds-list-item:hover {
+        background: rgba(255, 255, 255, 0.1);
+        border-color: rgba(255, 255, 255, 0.1);
+        color: #ffffff;
+      }
+      .ds-modal-actions {
+        display: flex;
+        align-items: center;
+        justify-content: flex-end;
+        gap: 8px;
+        margin-top: 2px;
+      }
+      .ds-btn-ghost {
+        height: 34px;
+        padding: 0 14px;
+        border-radius: 8px;
+        border: 1px solid rgba(255, 255, 255, 0.08);
+        background: transparent;
+        color: #a1a1aa;
+        font-size: 12.5px;
+        font-weight: 500;
+        cursor: pointer;
+        transition: background-color 0.15s ease, color 0.15s ease;
+      }
+      .ds-btn-ghost:hover {
+        background: rgba(255, 255, 255, 0.08);
+        color: #f4f4f5;
+      }
+      .ds-btn-primary {
+        height: 34px;
+        padding: 0 16px;
+        border-radius: 8px;
+        border: 1px solid rgba(255, 255, 255, 0.15);
+        background: #f4f4f5;
+        color: #111113;
+        font-size: 12.5px;
+        font-weight: 600;
+        cursor: pointer;
+        transition: background-color 0.15s ease, transform 0.1s ease;
+      }
+      .ds-btn-primary:hover {
+        background: #ffffff;
+      }
+      .ds-btn-primary:active {
+        transform: scale(0.97);
+      }
+
+      /* Toast notifications */
+      .ds-toast {
+        position: fixed;
+        bottom: 20px;
+        left: 50%;
+        transform: translateX(-50%);
+        z-index: 2147483647;
+        background: rgba(18, 18, 18, 0.9);
+        backdrop-filter: blur(12px);
+        -webkit-backdrop-filter: blur(12px);
+        border: 1px solid rgba(255, 255, 255, 0.12);
+        color: #f4f4f5;
+        padding: 9px 16px;
+        border-radius: 10px;
+        font-size: 12.5px;
+        max-width: 80vw;
+        text-align: center;
+        box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+        pointer-events: none;
+      }
+      .ds-toast.ds-toast-error {
+        border-color: rgba(239, 68, 68, 0.45);
+        color: #fecaca;
+      }
+    `;
+    (document.head || document.documentElement).appendChild(style);
+  }
+
+  // ---------- state ----------
+  const DEFAULT_TOP_POS = { x: 50, y: 74 };
+  const DEFAULT_BOTTOM_POS = { x: 50, y: 86 };
+  const AUTO_FADE_MS = 2800;
+
   let topCues = [], bottomCues = [];
   let topOffset = 0, bottomOffset = 0;
   let topFileName = null, bottomFileName = null;
   let fontSize = 20;
-  let subPosition = 75; // % from top of video where the subtitle block sits
-  let topPositionOffset = 0;
-  let bottomPositionOffset = 0;
-  let topBox, bottomBox, wrap, currentVideo;
-  let btnEl, panelEl;
-  let onSubtitleKeydown;
+  let topPos = { ...DEFAULT_TOP_POS };
+  let bottomPos = { ...DEFAULT_BOTTOM_POS };
   let visible = true;
   let topVisible = true, bottomVisible = true;
-  let activeSlot = null; // 'top' | 'bottom' — which slot a zip-picker choice applies to
-  let refreshStatus = () => {}; // wired up once the panel exists
+  let activeSlot = null;
+  let activeTab = 'sources';
+
+  let wrap, topTrack, bottomTrack, topTextEl, bottomTextEl, currentVideo;
+  let btnEl, panelEl;
+  let onSubtitleKeydown;
+
+  let panelOpen = false;
+  let uiHovered = false;
+  let activeModalCount = 0;
+  let isDraggingSub = false;
+  let fadeTimer = null;
+
+  let refreshStatus = () => {};
+  let refreshOffsets = () => {};
+  let refreshFontUI = () => {};
+
+  const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
+  const round1 = (value) => Math.round(value * 10) / 10;
 
   function loadSaved(callback) {
     window.DualSubsStorage.get(STORAGE_KEY, (data) => {
       if (data) {
         topCues = data.top || [];
         bottomCues = data.bottom || [];
-        topOffset = data.topOffset || 0;
-        bottomOffset = data.bottomOffset || 0;
+        topOffset = round1(data.topOffset || 0);
+        bottomOffset = round1(data.bottomOffset || 0);
         topFileName = data.topFileName || null;
         bottomFileName = data.bottomFileName || null;
-        fontSize = data.fontSize || 20;
-        subPosition = data.subPosition || 75;
-        topPositionOffset = data.topPositionOffset ?? 0;
-        bottomPositionOffset = data.bottomPositionOffset ?? 0;
+        fontSize = clamp(data.fontSize || 20, 10, 48);
         visible = data.visible !== false;
         topVisible = data.topVisible !== false;
         bottomVisible = data.bottomVisible !== false;
+
+        if (data.topPos && typeof data.topPos.x === 'number' && typeof data.topPos.y === 'number') {
+          topPos = { x: clamp(data.topPos.x, 5, 95), y: clamp(data.topPos.y, 5, 95) };
+        } else if (typeof data.subPosition === 'number') {
+          const legacyTopY = clamp(data.subPosition + (data.topPositionOffset || 0), 5, 95);
+          topPos = { x: 50, y: round1(legacyTopY) };
+        }
+
+        if (data.bottomPos && typeof data.bottomPos.x === 'number' && typeof data.bottomPos.y === 'number') {
+          bottomPos = { x: clamp(data.bottomPos.x, 5, 95), y: clamp(data.bottomPos.y, 5, 95) };
+        } else if (typeof data.subPosition === 'number') {
+          const base = data.subPosition + (data.bottomPositionOffset || 0);
+          const legacyBottomY = clamp(
+            Math.abs(base - topPos.y) < 4 ? topPos.y + 10 : base,
+            5,
+            95
+          );
+          bottomPos = { x: 50, y: round1(legacyBottomY) };
+        }
       }
       callback();
     });
@@ -156,34 +970,139 @@
 
   function save() {
     window.DualSubsStorage.set(STORAGE_KEY, {
-      top: topCues, bottom: bottomCues,
-      topOffset, bottomOffset,
-      topFileName, bottomFileName,
-      fontSize, subPosition, topPositionOffset, bottomPositionOffset,
-      visible, topVisible, bottomVisible
+      top: topCues,
+      bottom: bottomCues,
+      topOffset,
+      bottomOffset,
+      topFileName,
+      bottomFileName,
+      fontSize,
+      topPos,
+      bottomPos,
+      visible,
+      topVisible,
+      bottomVisible
     });
   }
 
   function setVisible(v) {
     visible = v;
-    if (wrap) wrap.style.display = visible ? 'flex' : 'none';
+    if (wrap) wrap.style.display = visible ? 'block' : 'none';
     save();
   }
 
-  // ---------- file loading (.srt or .zip) ----------
+  // ---------- auto-fade inactivity timer ----------
+  function shouldKeepControlsVisible() {
+    return panelOpen || uiHovered || activeModalCount > 0 || isDraggingSub;
+  }
+
+  function hideControls() {
+    if (shouldKeepControlsVisible()) return;
+    if (btnEl) btnEl.classList.add('ds-faded');
+    if (panelEl) panelEl.classList.add('ds-faded');
+  }
+
+  function resetFadeTimer() {
+    clearTimeout(fadeTimer);
+    if (shouldKeepControlsVisible()) {
+      if (btnEl) btnEl.classList.remove('ds-faded');
+      if (panelEl) panelEl.classList.remove('ds-faded');
+      return;
+    }
+    fadeTimer = setTimeout(hideControls, AUTO_FADE_MS);
+  }
+
+  function showControls() {
+    if (btnEl) btnEl.classList.remove('ds-faded');
+    if (panelEl) panelEl.classList.remove('ds-faded');
+    resetFadeTimer();
+  }
+
+  function isPointInVideo(clientX, clientY) {
+    if (!currentVideo) return false;
+    const r = currentVideo.getBoundingClientRect();
+    return clientX >= r.left && clientX <= r.right && clientY >= r.top && clientY <= r.bottom;
+  }
+
+  function handlePlayerActivity(e) {
+    if (!currentVideo || !btnEl) return;
+    if (shouldKeepControlsVisible() || isPointInVideo(e.clientX, e.clientY)) {
+      showControls();
+    }
+  }
+
+  // ---------- toast notifications ----------
   function showToast(message, isError) {
+    injectStyles();
     const toast = document.createElement('div');
+    toast.className = 'ds-ui ds-toast' + (isError ? ' ds-toast-error' : '');
     toast.textContent = message;
-    toast.style.cssText = `
-      position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%);
-      z-index: 2147483647; background: ${isError ? '#8b1e1e' : '#1e6b3a'};
-      color: #fff; padding: 8px 16px; border-radius: 6px;
-      font: 13px Arial, sans-serif; max-width: 80vw; text-align: center;
-    `;
-    document.body.appendChild(toast);
+    (getFullscreenElement() || document.body).appendChild(toast);
     setTimeout(() => toast.remove(), 4000);
   }
 
+  // ---------- modal helper ----------
+  function createModal(titleText, wide) {
+    injectStyles();
+    activeModalCount++;
+    showControls();
+
+    const overlay = document.createElement('div');
+    overlay.className = 'ds-ui ds-modal-overlay';
+
+    const box = document.createElement('div');
+    box.className = 'ds-modal' + (wide ? ' ds-modal-wide' : '');
+
+    const header = document.createElement('div');
+    header.className = 'ds-modal-header';
+
+    const title = document.createElement('div');
+    title.className = 'ds-modal-title';
+    title.textContent = titleText;
+
+    const closeBtn = document.createElement('button');
+    closeBtn.type = 'button';
+    closeBtn.className = 'ds-icon-btn';
+    closeBtn.setAttribute('aria-label', 'Close');
+    closeBtn.appendChild(createIcon('close'));
+
+    header.appendChild(title);
+    header.appendChild(closeBtn);
+    box.appendChild(header);
+    overlay.appendChild(box);
+
+    let closed = false;
+    const close = () => {
+      if (closed) return;
+      closed = true;
+      document.removeEventListener('keydown', onEsc, true);
+      overlay.remove();
+      activeModalCount = Math.max(0, activeModalCount - 1);
+      resetFadeTimer();
+    };
+
+    const onEsc = (e) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        close();
+      }
+    };
+    document.addEventListener('keydown', onEsc, true);
+
+    closeBtn.onclick = close;
+    overlay.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (e.target === overlay) close();
+    });
+    overlay.addEventListener('dblclick', e => e.stopPropagation());
+    overlay.addEventListener('mousedown', e => e.stopPropagation());
+    overlay.addEventListener('keydown', e => e.stopPropagation());
+
+    (getFullscreenElement() || document.body).appendChild(overlay);
+    return { overlay, box, close };
+  }
+
+  // ---------- file loading (.srt or .zip) ----------
   function pickFile(slot) {
     activeSlot = slot;
     const input = document.createElement('input');
@@ -214,7 +1133,8 @@
     else { bottomCues = cues; bottomFileName = fileName; }
     save();
     refreshStatus();
-    showToast((slot === 'top' ? 'Top' : 'Bottom') + ' subtitles loaded: ' + fileName, false);
+    updateSubs();
+    showToast((slot === 'top' ? 'TOP' : 'BOTTOM') + ' subtitles loaded: ' + fileName, false);
   }
 
   function handleZip(file) {
@@ -222,13 +1142,10 @@
     const reader = new FileReader();
     reader.onload = () => {
       try {
-        console.log('[DualSubs] file read into memory, parsing zip directory...');
         const zipData = window.DualSubsZip.listEntries(reader.result);
-        console.log('[DualSubs] zip parsed, entry count:', zipData.entries.length);
         const entries = zipData.entries.filter(
           e => !e.isDir && e.name.toLowerCase().endsWith('.srt')
         );
-        console.log('[DualSubs] .srt entries found:', entries.map(e => e.name));
         showZipPicker(zipData, entries);
       } catch (err) {
         console.error('[DualSubs] zip parse error', err);
@@ -240,86 +1157,62 @@
   }
 
   function showZipPicker(zipData, entries, errorMsg) {
-    const overlay = document.createElement('div');
-    overlay.style.cssText = `
-      position: fixed; inset: 0; z-index: 2147483647;
-      background: rgba(0,0,0,0.7); display: flex;
-      align-items: center; justify-content: center;
-    `;
-    const box = document.createElement('div');
-    box.style.cssText = `
-      background: #1a1a1a; color: #fff; padding: 16px; border-radius: 8px;
-      max-height: 70vh; overflow-y: auto; width: 420px; font: 13px Arial, sans-serif;
-    `;
-    const title = document.createElement('div');
-    title.textContent = `Pick a subtitle file for the ${activeSlot.toUpperCase()} track:`;
-    title.style.cssText = 'margin-bottom: 10px; font-weight: bold;';
-    box.appendChild(title);
+    const { box, close } = createModal(`Pick a subtitle file (${activeSlot.toUpperCase()})`, true);
 
     const status = document.createElement('div');
-    status.style.cssText = 'margin-bottom: 10px; font-size: 12px; min-height: 16px;';
+    status.className = 'ds-modal-status';
     box.appendChild(status);
 
     if (errorMsg) {
       status.textContent = errorMsg;
-      status.style.color = '#ff6b6b';
+      status.classList.add('ds-error');
     } else if (entries.length === 0) {
       status.textContent = 'No .srt files found inside this zip.';
-      status.style.color = '#ff6b6b';
+      status.classList.add('ds-error');
     }
 
+    const list = document.createElement('div');
+    list.className = 'ds-modal-list';
     entries.forEach(entry => {
       const row = document.createElement('div');
+      row.className = 'ds-list-item';
       row.textContent = entry.name;
-      row.style.cssText = 'cursor:pointer; padding:6px 8px; border-radius:4px; word-break:break-all;';
-      row.onmouseenter = () => (row.style.background = 'rgba(255,255,255,0.15)');
-      row.onmouseleave = () => (row.style.background = 'transparent');
       row.onclick = async () => {
-        status.style.color = '#ccc';
+        status.classList.remove('ds-error');
         status.textContent = 'Loading...';
-        console.log('[DualSubs] reading entry:', entry.name, 'method:', entry.method, 'compressed size:', entry.compSize);
         try {
           const text = await withTimeout(window.DualSubsZip.readEntry(zipData, entry), 15000, 'Reading file');
-          console.log('[DualSubs] entry read OK, text length:', text.length);
           const cues = parseSRT(text);
-          console.log('[DualSubs] parsed cues:', cues.length);
           if (cues.length === 0) {
             status.textContent = 'No subtitle lines found in this file — pick another one.';
-            status.style.color = '#ff6b6b';
+            status.classList.add('ds-error');
             return;
           }
           applyCues(activeSlot, text, entry.name);
-          overlay.remove();
+          close();
         } catch (err) {
           console.error('[DualSubs] entry read error', err);
           status.textContent = 'Failed to read this file: ' + err.message;
-          status.style.color = '#ff6b6b';
+          status.classList.add('ds-error');
         }
       };
-      box.appendChild(row);
+      list.appendChild(row);
     });
+    box.appendChild(list);
 
-    const cancel = document.createElement('div');
-    cancel.textContent = 'Cancel';
-    cancel.style.cssText = 'cursor:pointer; margin-top:10px; text-align:center; opacity:0.7;';
-    cancel.onclick = () => overlay.remove();
-    box.appendChild(cancel);
-
-    overlay.appendChild(box);
-    (getFullscreenElement() || document.body).appendChild(overlay);
-
-    overlay.addEventListener('click', e => e.stopPropagation());
-    overlay.addEventListener('dblclick', e => e.stopPropagation());
-    overlay.addEventListener('mousedown', e => e.stopPropagation());
+    const actions = document.createElement('div');
+    actions.className = 'ds-modal-actions';
+    const cancelBtn = document.createElement('button');
+    cancelBtn.type = 'button';
+    cancelBtn.className = 'ds-btn-ghost';
+    cancelBtn.textContent = 'Cancel';
+    cancelBtn.onclick = close;
+    actions.appendChild(cancelBtn);
+    box.appendChild(actions);
   }
 
   // ---------- OpenSubtitles auto-search ----------
-  // Only present when window.DualSubsAPI exists (opensubtitles-api.js was
-  // included in this build) — on the main/userscript MVP build it's absent
-  // and these panel rows are simply not added (see buildPanel below).
-
   function cleanTitle(rawTitle) {
-    // strip trailing " - SiteName" / " | SiteName" junk
     const t = (rawTitle || '')
       .replace(/\s*[|\-–—]\s*[^|\-–—]{1,40}$/, '')
       .trim();
@@ -356,7 +1249,7 @@
     }
     getApiKey(async (apiKey) => {
       if (!apiKey) return;
-      const guessed = await getBestTitle(); // just a starting point, user can edit it in the modal
+      const guessed = await getBestTitle();
       showSearchSetupModal(slot, guessed, (query, lang) => {
         showToast('Searching OpenSubtitles for "' + query + '" (' + lang + ')...', false);
         window.DualSubsAPI.search(apiKey, query, lang)
@@ -377,32 +1270,17 @@
 
   function showSearchSetupModal(slot, guessedTitle, onSearch) {
     const defaultLang = slot === 'top' ? 'en' : 'ru';
-    const overlay = document.createElement('div');
-    overlay.style.cssText = `
-      position: fixed; inset: 0; z-index: 2147483647;
-      background: rgba(0,0,0,0.7); display: flex;
-      align-items: center; justify-content: center;
-    `;
-    const box = document.createElement('div');
-    box.style.cssText = `
-      background: #1a1a1a; color: #fff; padding: 16px; border-radius: 8px;
-      width: 320px; font: 13px Arial, sans-serif; display: flex; flex-direction: column; gap: 10px;
-    `;
-
-    const title = document.createElement('div');
-    title.textContent = 'Auto-find ' + slot.toUpperCase() + ' track';
-    title.style.fontWeight = 'bold';
-    box.appendChild(title);
+    const { box, close } = createModal('Auto-find ' + slot.toUpperCase() + ' track', false);
 
     const queryInput = document.createElement('input');
     queryInput.type = 'text';
+    queryInput.className = 'ds-field';
     queryInput.value = guessedTitle;
     queryInput.placeholder = 'Movie / episode title';
-    queryInput.style.cssText = 'padding:6px; border-radius:4px; border:1px solid #444; background:#111; color:#fff;';
     box.appendChild(queryInput);
 
     const langSelect = document.createElement('select');
-    langSelect.style.cssText = 'padding:6px; border-radius:4px; border:1px solid #444; background:#111; color:#fff;';
+    langSelect.className = 'ds-field';
     COMMON_LANGUAGES.forEach(([code, name]) => {
       const opt = document.createElement('option');
       opt.value = code;
@@ -418,78 +1296,78 @@
 
     const otherInput = document.createElement('input');
     otherInput.type = 'text';
+    otherInput.className = 'ds-field';
     otherInput.placeholder = 'ISO 639-1 code, e.g. sv';
-    otherInput.style.cssText = 'padding:6px; border-radius:4px; border:1px solid #444; background:#111; color:#fff; display:none;';
+    otherInput.style.display = 'none';
     box.appendChild(otherInput);
     langSelect.onchange = () => {
       otherInput.style.display = langSelect.value === '__other__' ? 'block' : 'none';
+      if (langSelect.value === '__other__') otherInput.focus();
     };
 
     const helpLink = document.createElement('a');
+    helpLink.className = 'ds-link';
     helpLink.href = 'https://en.wikipedia.org/wiki/List_of_ISO_639_language_codes';
     helpLink.target = '_blank';
     helpLink.rel = 'noopener noreferrer';
-    helpLink.textContent = 'Full language code list';
-    helpLink.style.cssText = 'color:#7CFC7C; font-size:11px;';
+    helpLink.appendChild(document.createTextNode('Full language code list'));
+    helpLink.appendChild(createIcon('external'));
     box.appendChild(helpLink);
 
-    const btnRow = document.createElement('div');
-    btnRow.style.cssText = 'display:flex; gap:8px; justify-content:flex-end;';
-    const cancelBtn = document.createElement('span');
-    cancelBtn.textContent = 'Cancel';
-    cancelBtn.style.cssText = 'cursor:pointer; padding:6px 10px; opacity:0.7;';
-    cancelBtn.onclick = () => overlay.remove();
-    const searchBtn = document.createElement('span');
-    searchBtn.textContent = 'Search';
-    searchBtn.style.cssText = 'cursor:pointer; padding:6px 10px; background:rgba(0,150,80,0.85); border-radius:4px;';
-    searchBtn.onclick = () => {
+    const submit = () => {
       const query = queryInput.value.trim();
       if (!query) return;
       const lang = (langSelect.value === '__other__' ? otherInput.value : langSelect.value).trim().toLowerCase();
       if (!lang) return;
-      overlay.remove();
+      close();
       onSearch(query, lang);
     };
+
+    queryInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); submit(); }
+    });
+    otherInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); submit(); }
+    });
+
+    const btnRow = document.createElement('div');
+    btnRow.className = 'ds-modal-actions';
+
+    const cancelBtn = document.createElement('button');
+    cancelBtn.type = 'button';
+    cancelBtn.className = 'ds-btn-ghost';
+    cancelBtn.textContent = 'Cancel';
+    cancelBtn.onclick = close;
+
+    const searchBtn = document.createElement('button');
+    searchBtn.type = 'button';
+    searchBtn.className = 'ds-btn-primary';
+    searchBtn.textContent = 'Search';
+    searchBtn.onclick = submit;
+
     btnRow.appendChild(cancelBtn);
     btnRow.appendChild(searchBtn);
     box.appendChild(btnRow);
 
-    overlay.appendChild(box);
-    (getFullscreenElement() || document.body).appendChild(overlay);
-    overlay.addEventListener('click', e => e.stopPropagation());
-    overlay.addEventListener('dblclick', e => e.stopPropagation());
-    overlay.addEventListener('mousedown', e => e.stopPropagation());
     queryInput.focus();
+    queryInput.select();
   }
 
   function showSearchResultsPicker(slot, apiKey, results) {
-    const overlay = document.createElement('div');
-    overlay.style.cssText = `
-      position: fixed; inset: 0; z-index: 2147483647;
-      background: rgba(0,0,0,0.7); display: flex;
-      align-items: center; justify-content: center;
-    `;
-    const box = document.createElement('div');
-    box.style.cssText = `
-      background: #1a1a1a; color: #fff; padding: 16px; border-radius: 8px;
-      max-height: 70vh; overflow-y: auto; width: 420px; font: 13px Arial, sans-serif;
-    `;
-    const title = document.createElement('div');
-    title.textContent = `Pick a result for the ${slot.toUpperCase()} track:`;
-    title.style.cssText = 'margin-bottom: 10px; font-weight: bold;';
-    box.appendChild(title);
+    const { box, close } = createModal(`Pick a result (${slot.toUpperCase()})`, true);
 
     const status = document.createElement('div');
-    status.style.cssText = 'margin-bottom: 10px; font-size: 12px; min-height: 16px; color: #ccc;';
+    status.className = 'ds-modal-status';
     box.appendChild(status);
 
+    const list = document.createElement('div');
+    list.className = 'ds-modal-list';
     results.forEach(r => {
       const row = document.createElement('div');
+      row.className = 'ds-list-item';
       row.textContent = `[${r.language}] ${r.releaseName} (${r.downloadCount} downloads)`;
-      row.style.cssText = 'cursor:pointer; padding:6px 8px; border-radius:4px; word-break:break-all;';
-      row.onmouseenter = () => (row.style.background = 'rgba(255,255,255,0.15)');
-      row.onmouseleave = () => (row.style.background = 'transparent');
       row.onclick = async () => {
+        status.classList.remove('ds-error');
         status.textContent = 'Downloading...';
         try {
           const { link, remaining, requests } = await window.DualSubsAPI.requestDownloadLink(apiKey, r.fileId);
@@ -497,275 +1375,617 @@
           const cues = parseSRT(text);
           if (cues.length === 0) {
             status.textContent = 'This result had no readable subtitle lines — pick another.';
-            status.style.color = '#ff6b6b';
+            status.classList.add('ds-error');
             return;
           }
           applyCues(slot, text, r.releaseName + '.srt');
-          overlay.remove();
+          close();
           if (typeof remaining === 'number') {
             showToast('OpenSubtitles downloads left today: ' + remaining + (typeof requests === 'number' ? ' / ' + requests : ''), false);
           }
         } catch (err) {
           console.error('[DualSubs] OpenSubtitles download failed', err);
           status.textContent = 'Failed: ' + err.message;
-          status.style.color = '#ff6b6b';
+          status.classList.add('ds-error');
         }
       };
-      box.appendChild(row);
+      list.appendChild(row);
     });
+    box.appendChild(list);
 
-    const cancel = document.createElement('div');
-    cancel.textContent = 'Cancel';
-    cancel.style.cssText = 'cursor:pointer; margin-top:10px; text-align:center; opacity:0.7;';
-    cancel.onclick = () => overlay.remove();
-    box.appendChild(cancel);
-
-    overlay.appendChild(box);
-    (getFullscreenElement() || document.body).appendChild(overlay);
-
-    overlay.addEventListener('click', e => e.stopPropagation());
-    overlay.addEventListener('dblclick', e => e.stopPropagation());
-    overlay.addEventListener('mousedown', e => e.stopPropagation());
+    const actions = document.createElement('div');
+    actions.className = 'ds-modal-actions';
+    const cancelBtn = document.createElement('button');
+    cancelBtn.type = 'button';
+    cancelBtn.className = 'ds-btn-ghost';
+    cancelBtn.textContent = 'Cancel';
+    cancelBtn.onclick = close;
+    actions.appendChild(cancelBtn);
+    box.appendChild(actions);
   }
 
-  // ---------- panel UI ----------
+  // ---------- Drag-and-Drop subtitle positioning ----------
+  function applyTrackPositions() {
+    if (topTrack) {
+      topTrack.style.left = topPos.x + '%';
+      topTrack.style.top = topPos.y + '%';
+    }
+    if (bottomTrack) {
+      bottomTrack.style.left = bottomPos.x + '%';
+      bottomTrack.style.top = bottomPos.y + '%';
+    }
+  }
+
+  function createSubtitleTrack(slot, getPos, setPos) {
+    const track = document.createElement('div');
+    track.className = 'ds-ui ds-track ds-track-hidden';
+    track.dataset.slot = slot;
+
+    const handle = document.createElement('div');
+    handle.className = 'ds-drag-handle';
+    handle.title = 'Перетащить дорожку ' + slot.toUpperCase() + ' (или Alt + клик по тексту)';
+    handle.appendChild(createIcon('grip'));
+
+    const textEl = document.createElement('div');
+    textEl.className = 'ds-sub-text';
+    textEl.style.fontSize = fontSize + 'px';
+
+    const coords = document.createElement('div');
+    coords.className = 'ds-drag-coords';
+
+    track.appendChild(handle);
+    track.appendChild(textEl);
+    track.appendChild(coords);
+
+    const startDrag = (e) => {
+      if (e.button !== 0 || !currentVideo) return;
+      const r = currentVideo.getBoundingClientRect();
+      if (r.width === 0 || r.height === 0) return;
+
+      e.preventDefault();
+      e.stopPropagation();
+
+      isDraggingSub = true;
+      track.classList.add('ds-dragging');
+      showControls();
+
+      const cur = getPos();
+      const centerX = r.left + (r.width * cur.x) / 100;
+      const centerY = r.top + (r.height * cur.y) / 100;
+      const offsetX = e.clientX - centerX;
+      const offsetY = e.clientY - centerY;
+
+      coords.textContent = `${Math.round(cur.x)}% · ${Math.round(cur.y)}%`;
+
+      const onMove = (moveEvent) => {
+        const rect = currentVideo.getBoundingClientRect();
+        if (rect.width === 0 || rect.height === 0) return;
+        const nextX = round1(clamp(((moveEvent.clientX - offsetX - rect.left) / rect.width) * 100, 5, 95));
+        const nextY = round1(clamp(((moveEvent.clientY - offsetY - rect.top) / rect.height) * 100, 5, 95));
+        setPos({ x: nextX, y: nextY });
+        track.style.left = nextX + '%';
+        track.style.top = nextY + '%';
+        coords.textContent = `${Math.round(nextX)}% · ${Math.round(nextY)}%`;
+      };
+
+      const onUp = () => {
+        window.removeEventListener('mousemove', onMove, true);
+        window.removeEventListener('mouseup', onUp, true);
+        track.classList.remove('ds-dragging');
+        isDraggingSub = false;
+        save();
+        resetFadeTimer();
+      };
+
+      window.addEventListener('mousemove', onMove, true);
+      window.addEventListener('mouseup', onUp, true);
+    };
+
+    handle.addEventListener('mousedown', startDrag);
+    handle.addEventListener('click', e => e.stopPropagation());
+    handle.addEventListener('dblclick', e => e.stopPropagation());
+
+    textEl.addEventListener('mousedown', (e) => {
+      if (e.altKey && e.button === 0) {
+        startDrag(e);
+      }
+    });
+    textEl.addEventListener('click', (e) => {
+      if (e.altKey) e.stopPropagation();
+    });
+
+    return { track, textEl };
+  }
+
+  // ---------- HUD panel UI ----------
   function buildPanel() {
-    const btn = document.createElement('div');
+    injectStyles();
+
+    const btn = document.createElement('button');
+    btn.type = 'button';
     btnEl = btn;
-    btn.textContent = 'CC';
-    btn.title = 'Dual Subtitles (Alt+S to toggle)';
-    const btnBaseStyle = `
-      position: fixed; z-index: 2147483647;
-      font: bold 12px Arial, sans-serif; padding: 4px 8px; border-radius: 4px;
-      cursor: pointer; user-select: none; pointer-events: auto;
-    `;
+    btn.className = 'ds-ui ds-btn ds-hud-control';
+    btn.title = 'Dual Subtitles (Alt+S)';
+
+    const btnDot = document.createElement('span');
+    btnDot.className = 'ds-btn-dot';
+    btn.appendChild(createIcon('cc'));
+    const btnLabel = document.createElement('span');
+    btnLabel.textContent = 'CC';
+    btn.appendChild(btnLabel);
+    btn.appendChild(btnDot);
+
     const paintBtn = () => {
-      btn.style.cssText = btnBaseStyle + (visible
-        ? 'background: rgba(0,150,80,0.85); color: #fff;'
-        : 'background: rgba(0,0,0,0.6); color: #aaa;');
+      btn.classList.toggle('ds-active', visible);
+      btn.classList.toggle('ds-off', !visible);
     };
 
     const panel = document.createElement('div');
     panelEl = panel;
-    panel.style.cssText = `
-      position: fixed; z-index: 2147483647;
-      background: rgba(20,20,20,0.95); color: #fff; font: 13px Arial, sans-serif;
-      padding: 8px; border-radius: 6px; display: none; flex-direction: column;
-      gap: 6px; min-width: 220px; overflow-y: auto;
-      pointer-events: auto;
-    `;
+    panel.className = 'ds-ui ds-panel ds-hud-control';
 
-    const mkRow = (label, onClick) => {
-      const row = document.createElement('div');
-      row.textContent = label;
-      row.style.cssText = 'cursor:pointer; padding:4px 6px; border-radius:4px;';
-      row.onmouseenter = () => (row.style.background = 'rgba(255,255,255,0.15)');
-      row.onmouseleave = () => (row.style.background = 'transparent');
-      row.onclick = onClick;
-      return row;
+    const setPanelOpen = (open) => {
+      panelOpen = open;
+      panel.classList.toggle('ds-open', open);
+      if (open) {
+        positionElements();
+        showControls();
+      } else {
+        resetFadeTimer();
+      }
     };
 
-    const topStatus = document.createElement('div');
-    const bottomStatus = document.createElement('div');
-    for (const el of [topStatus, bottomStatus]) {
-      el.style.cssText = 'padding:2px 6px; font-size:11px; opacity:0.8; word-break:break-all;';
+    // Header
+    const header = document.createElement('div');
+    header.className = 'ds-panel-header';
+    const titleWrap = document.createElement('div');
+    titleWrap.className = 'ds-panel-title';
+    titleWrap.appendChild(createIcon('cc'));
+    titleWrap.appendChild(document.createTextNode('DualSubs'));
+    const closeBtn = document.createElement('button');
+    closeBtn.type = 'button';
+    closeBtn.className = 'ds-icon-btn';
+    closeBtn.title = 'Закрыть';
+    closeBtn.appendChild(createIcon('close'));
+    closeBtn.onclick = () => setPanelOpen(false);
+    header.appendChild(titleWrap);
+    header.appendChild(closeBtn);
+    panel.appendChild(header);
+
+    // Tabs
+    const tabDefs = [
+      { id: 'sources', label: 'Источники', icon: 'folder' },
+      { id: 'sync', label: 'Синхр.', icon: 'clock' },
+      { id: 'appearance', label: 'Вид', icon: 'sliders' }
+    ];
+    const tabsBar = document.createElement('div');
+    tabsBar.className = 'ds-tabs';
+    const tabButtons = {};
+    const tabPanes = {};
+
+    const switchTab = (id) => {
+      activeTab = id;
+      for (const def of tabDefs) {
+        tabButtons[def.id].classList.toggle('ds-tab-active', def.id === id);
+        tabPanes[def.id].classList.toggle('ds-pane-active', def.id === id);
+      }
+      positionElements();
+    };
+
+    const body = document.createElement('div');
+    body.className = 'ds-panel-body';
+
+    for (const def of tabDefs) {
+      const tabBtn = document.createElement('button');
+      tabBtn.type = 'button';
+      tabBtn.className = 'ds-tab';
+      tabBtn.appendChild(createIcon(def.icon));
+      tabBtn.appendChild(document.createTextNode(def.label));
+      tabBtn.onclick = () => switchTab(def.id);
+      tabsBar.appendChild(tabBtn);
+      tabButtons[def.id] = tabBtn;
+
+      const pane = document.createElement('div');
+      pane.className = 'ds-tab-pane';
+      body.appendChild(pane);
+      tabPanes[def.id] = pane;
     }
 
-    panel.appendChild(mkRow('Load TOP subtitles (.srt/.zip)', () => pickFile('top')));
-    panel.appendChild(topStatus);
-    if (window.DualSubsAPI) {
-      panel.appendChild(mkRow('🔍 Auto-find TOP (OpenSubtitles)', () => autoFindSubtitles('top')));
-    }
-    panel.appendChild(mkRow('Load BOTTOM subtitles (.srt/.zip)', () => pickFile('bottom')));
-    panel.appendChild(bottomStatus);
-    if (window.DualSubsAPI) {
-      panel.appendChild(mkRow('🔍 Auto-find BOTTOM (OpenSubtitles)', () => autoFindSubtitles('bottom')));
-    }
+    panel.appendChild(tabsBar);
+    panel.appendChild(body);
+
+    // ===== TAB 1: Источники =====
+    const createSourceCard = (slot, badgeText) => {
+      const card = document.createElement('div');
+      card.className = 'ds-card';
+
+      const head = document.createElement('div');
+      head.className = 'ds-card-head';
+      const badge = document.createElement('span');
+      badge.className = 'ds-badge';
+      badge.textContent = badgeText;
+
+      const status = document.createElement('div');
+      status.className = 'ds-file-status';
+      const statusIcon = createIcon('check');
+      statusIcon.style.display = 'none';
+      const statusName = document.createElement('span');
+      statusName.className = 'ds-file-name';
+      status.appendChild(statusIcon);
+      status.appendChild(statusName);
+
+      head.appendChild(badge);
+      head.appendChild(status);
+      card.appendChild(head);
+
+      const btnGroup = document.createElement('div');
+      btnGroup.className = 'ds-btn-group';
+
+      const loadBtn = document.createElement('button');
+      loadBtn.type = 'button';
+      loadBtn.className = 'ds-action-btn';
+      loadBtn.appendChild(createIcon('upload'));
+      loadBtn.appendChild(document.createTextNode('.srt / .zip'));
+      loadBtn.onclick = () => pickFile(slot);
+      btnGroup.appendChild(loadBtn);
+
+      if (window.DualSubsAPI) {
+        const searchBtn = document.createElement('button');
+        searchBtn.type = 'button';
+        searchBtn.className = 'ds-action-btn';
+        searchBtn.appendChild(createIcon('search'));
+        searchBtn.appendChild(document.createTextNode('Автопоиск'));
+        searchBtn.onclick = () => autoFindSubtitles(slot);
+        btnGroup.appendChild(searchBtn);
+      }
+
+      card.appendChild(btnGroup);
+      return { card, status, statusIcon, statusName };
+    };
+
+    const topSource = createSourceCard('top', 'TOP');
+    const bottomSource = createSourceCard('bottom', 'BOTTOM');
+    tabPanes.sources.appendChild(topSource.card);
+    tabPanes.sources.appendChild(bottomSource.card);
+
+    const clearBtn = document.createElement('button');
+    clearBtn.type = 'button';
+    clearBtn.className = 'ds-action-btn ds-danger';
+    clearBtn.appendChild(createIcon('trash'));
+    clearBtn.appendChild(document.createTextNode('Очистить субтитры'));
+    clearBtn.onclick = () => {
+      topCues = []; bottomCues = [];
+      topOffset = 0; bottomOffset = 0;
+      topFileName = null; bottomFileName = null;
+      updateSubs();
+      save();
+      refreshStatus();
+      refreshOffsets();
+    };
+    tabPanes.sources.appendChild(clearBtn);
 
     refreshStatus = () => {
-      topStatus.textContent = topFileName ? ('✓ ' + topFileName) : '— not loaded';
-      bottomStatus.textContent = bottomFileName ? ('✓ ' + bottomFileName) : '— not loaded';
-      topStatus.style.color = topFileName ? '#7CFC7C' : '#999';
-      bottomStatus.style.color = bottomFileName ? '#7CFC7C' : '#999';
+      const updateSlotStatus = (ui, fileName) => {
+        ui.status.classList.toggle('ds-loaded', Boolean(fileName));
+        ui.statusIcon.style.display = fileName ? 'inline-flex' : 'none';
+        ui.statusName.textContent = fileName || 'Не загружено';
+        ui.status.title = fileName || '';
+      };
+      updateSlotStatus(topSource, topFileName);
+      updateSlotStatus(bottomSource, bottomFileName);
     };
     refreshStatus();
 
-    // offset controls
-    const offsetRow = (label, get, set) => {
-      const row = document.createElement('div');
-      row.style.cssText = 'display:flex; align-items:center; gap:6px; padding:4px 6px;';
-      const minus = document.createElement('span');
-      minus.textContent = '−0.5s';
-      minus.style.cssText = 'cursor:pointer; padding:2px 6px; background:rgba(255,255,255,0.1); border-radius:3px;';
-      const plus = document.createElement('span');
-      plus.textContent = '+0.5s';
-      plus.style.cssText = minus.style.cssText;
-      const val = document.createElement('span');
-      const refresh = () => { val.textContent = label + ': ' + get().toFixed(1) + 's'; };
-      minus.onclick = () => { set(get() - 0.5); refresh(); save(); };
-      plus.onclick = () => { set(get() + 0.5); refresh(); save(); };
-      refresh();
-      row.appendChild(val); row.appendChild(minus); row.appendChild(plus);
-      return row;
+    // ===== TAB 2: Синхронизация =====
+    const offsetRefreshers = [];
+    const createOffsetCard = (badgeText, get, set) => {
+      const card = document.createElement('div');
+      card.className = 'ds-card';
+
+      const head = document.createElement('div');
+      head.className = 'ds-card-head';
+      const badge = document.createElement('span');
+      badge.className = 'ds-badge';
+      badge.textContent = badgeText;
+
+      const resetBtn = document.createElement('button');
+      resetBtn.type = 'button';
+      resetBtn.className = 'ds-icon-btn';
+      resetBtn.title = 'Сбросить смещение в 0.0s';
+      resetBtn.appendChild(createIcon('reset'));
+
+      head.appendChild(badge);
+      head.appendChild(resetBtn);
+      card.appendChild(head);
+
+      const stepper = document.createElement('div');
+      stepper.className = 'ds-stepper';
+
+      const inputWrap = document.createElement('div');
+      inputWrap.className = 'ds-stepper-input-wrap';
+      const input = document.createElement('input');
+      input.type = 'text';
+      input.inputMode = 'decimal';
+      input.className = 'ds-stepper-input';
+      input.setAttribute('aria-label', badgeText + ' offset seconds');
+      const unit = document.createElement('span');
+      unit.className = 'ds-stepper-unit';
+      unit.textContent = 's';
+      inputWrap.appendChild(input);
+      inputWrap.appendChild(unit);
+
+      const syncUI = () => {
+        const val = round1(get());
+        input.value = (val > 0 ? '+' : '') + val.toFixed(1);
+        resetBtn.style.visibility = val === 0 ? 'hidden' : 'visible';
+      };
+
+      const applyVal = (nextVal) => {
+        set(round1(nextVal));
+        syncUI();
+        updateSubs();
+        save();
+      };
+
+      resetBtn.onclick = () => applyVal(0);
+
+      input.addEventListener('keydown', (e) => {
+        e.stopPropagation();
+        if (e.key === 'Enter') {
+          input.blur();
+        } else if (e.key === 'ArrowUp') {
+          e.preventDefault();
+          applyVal(get() + 0.1);
+        } else if (e.key === 'ArrowDown') {
+          e.preventDefault();
+          applyVal(get() - 0.1);
+        }
+      });
+      input.addEventListener('change', () => {
+        const parsed = parseFloat(input.value.replace(',', '.'));
+        if (!Number.isNaN(parsed)) {
+          applyVal(parsed);
+        } else {
+          syncUI();
+        }
+      });
+
+      const mkStepBtn = (label, delta) => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'ds-step-btn';
+        b.textContent = label;
+        b.onclick = () => applyVal(get() + delta);
+        return b;
+      };
+
+      stepper.appendChild(mkStepBtn('−0.5', -0.5));
+      stepper.appendChild(mkStepBtn('−0.1', -0.1));
+      stepper.appendChild(inputWrap);
+      stepper.appendChild(mkStepBtn('+0.1', 0.1));
+      stepper.appendChild(mkStepBtn('+0.5', 0.5));
+
+      card.appendChild(stepper);
+      offsetRefreshers.push(syncUI);
+      syncUI();
+      return card;
     };
 
-    panel.appendChild(offsetRow('Top offset', () => topOffset, v => (topOffset = v)));
-    panel.appendChild(offsetRow('Bottom offset', () => bottomOffset, v => (bottomOffset = v)));
+    tabPanes.sync.appendChild(createOffsetCard('TOP', () => topOffset, v => (topOffset = v)));
+    tabPanes.sync.appendChild(createOffsetCard('BOTTOM', () => bottomOffset, v => (bottomOffset = v)));
+    refreshOffsets = () => offsetRefreshers.forEach(fn => fn());
 
-    // font size control (shared by both tracks)
-    const fontRow = document.createElement('div');
-    fontRow.style.cssText = 'display:flex; align-items:center; gap:6px; padding:4px 6px;';
-    const fMinus = document.createElement('span');
-    fMinus.textContent = 'A−';
-    fMinus.style.cssText = 'cursor:pointer; padding:2px 6px; background:rgba(255,255,255,0.1); border-radius:3px;';
-    const fPlus = document.createElement('span');
-    fPlus.textContent = 'A+';
-    fPlus.style.cssText = fMinus.style.cssText;
-    const fVal = document.createElement('span');
-    const refreshFont = () => {
-      fVal.textContent = 'Size: ' + fontSize + 'px';
-      if (topBox) topBox.style.fontSize = fontSize + 'px';
-      if (bottomBox) bottomBox.style.fontSize = fontSize + 'px';
+    // ===== TAB 3: Вид =====
+    const fontCard = document.createElement('div');
+    fontCard.className = 'ds-card';
+
+    const fontHead = document.createElement('div');
+    fontHead.className = 'ds-card-head';
+    const fontLabel = document.createElement('span');
+    fontLabel.className = 'ds-toggle-label';
+    fontLabel.appendChild(createIcon('type'));
+    fontLabel.appendChild(document.createTextNode('Размер шрифта'));
+    const fontBadge = document.createElement('span');
+    fontBadge.className = 'ds-pill-value';
+    fontHead.appendChild(fontLabel);
+    fontHead.appendChild(fontBadge);
+    fontCard.appendChild(fontHead);
+
+    const sliderRow = document.createElement('div');
+    sliderRow.className = 'ds-slider-row';
+
+    const fMinus = document.createElement('button');
+    fMinus.type = 'button';
+    fMinus.className = 'ds-icon-btn';
+    fMinus.title = 'Уменьшить шрифт';
+    fMinus.appendChild(createIcon('minus'));
+
+    const fontSlider = document.createElement('input');
+    fontSlider.type = 'range';
+    fontSlider.className = 'ds-range';
+    fontSlider.min = '10';
+    fontSlider.max = '48';
+    fontSlider.step = '1';
+    fontSlider.value = String(fontSize);
+
+    const fPlus = document.createElement('button');
+    fPlus.type = 'button';
+    fPlus.className = 'ds-icon-btn';
+    fPlus.title = 'Увеличить шрифт';
+    fPlus.appendChild(createIcon('plus'));
+
+    refreshFontUI = () => {
+      fontBadge.textContent = fontSize + 'px';
+      fontSlider.value = String(fontSize);
+      if (topTextEl) topTextEl.style.fontSize = fontSize + 'px';
+      if (bottomTextEl) bottomTextEl.style.fontSize = fontSize + 'px';
     };
-    fMinus.onclick = () => { fontSize = Math.max(10, fontSize - 2); refreshFont(); save(); };
-    fPlus.onclick = () => { fontSize = Math.min(48, fontSize + 2); refreshFont(); save(); };
-    refreshFont();
-    fontRow.appendChild(fVal); fontRow.appendChild(fMinus); fontRow.appendChild(fPlus);
-    panel.appendChild(fontRow);
 
-    const positionRow = (label, get, move, format) => {
-      const row = document.createElement('div');
-      row.style.cssText = 'display:flex; align-items:center; gap:6px; padding:4px 6px;';
+    fontSlider.oninput = () => {
+      fontSize = clamp(parseInt(fontSlider.value, 10) || 20, 10, 48);
+      refreshFontUI();
+      save();
+    };
+    fMinus.onclick = () => { fontSize = clamp(fontSize - 2, 10, 48); refreshFontUI(); save(); };
+    fPlus.onclick = () => { fontSize = clamp(fontSize + 2, 10, 48); refreshFontUI(); save(); };
 
-      const value = document.createElement('span');
-      const refresh = () => { value.textContent = label + ': ' + format(get()); };
-      row.appendChild(value);
+    sliderRow.appendChild(fMinus);
+    sliderRow.appendChild(fontSlider);
+    sliderRow.appendChild(fPlus);
+    fontCard.appendChild(sliderRow);
+    refreshFontUI();
+    tabPanes.appearance.appendChild(fontCard);
 
-      for (const [text, delta, direction] of [['▲', -5, 'up'], ['▼', 5, 'down']]) {
-        const button = document.createElement('button');
-        button.type = 'button';
-        button.textContent = text;
-        button.setAttribute('aria-label', label + ' ' + direction);
-        button.style.cssText = 'cursor:pointer; padding:2px 6px; background:rgba(255,255,255,0.1); border:0; border-radius:3px; color:inherit; font:inherit;';
-        button.onclick = () => {
-          move(delta);
-          refresh();
-          save();
-          positionElements();
-        };
-        row.appendChild(button);
+    // Visibility toggles card
+    const visCard = document.createElement('div');
+    visCard.className = 'ds-card';
+    const toggleList = document.createElement('div');
+    toggleList.className = 'ds-toggle-list';
+
+    const addToggle = (label, checked, onChange, kbdHint) => {
+      const row = document.createElement('label');
+      row.className = 'ds-toggle-row';
+
+      const textWrap = document.createElement('span');
+      textWrap.className = 'ds-toggle-label';
+      textWrap.appendChild(document.createTextNode(label));
+      if (kbdHint) {
+        const kbd = document.createElement('span');
+        kbd.className = 'ds-kbd';
+        kbd.textContent = kbdHint;
+        textWrap.appendChild(kbd);
       }
 
-      refresh();
-      return row;
-    };
-
-    const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
-    const formatOffset = value => (value > 0 ? '+' : '') + value + '%';
-
-    panel.appendChild(positionRow('Position', () => subPosition, delta => {
-      const min = 5 - Math.min(0, topPositionOffset, bottomPositionOffset);
-      const max = 95 - Math.max(0, topPositionOffset, bottomPositionOffset);
-      subPosition = clamp(subPosition + delta, min, max);
-    }, value => value + '%'));
-
-    panel.appendChild(positionRow('Top position', () => topPositionOffset, delta => {
-      topPositionOffset = clamp(topPositionOffset + delta, 5 - subPosition, 95 - subPosition);
-    }, formatOffset));
-
-    panel.appendChild(positionRow('Bottom position', () => bottomPositionOffset, delta => {
-      bottomPositionOffset = clamp(bottomPositionOffset + delta, 5 - subPosition, 95 - subPosition);
-    }, formatOffset));
-
-    const addToggle = (label, checked, onChange) => {
-      const row = document.createElement('label');
-      row.style.cssText = 'display:flex; align-items:center; gap:6px; padding:4px 6px; cursor:pointer;';
+      const sw = document.createElement('span');
+      sw.className = 'ds-switch';
       const checkbox = document.createElement('input');
       checkbox.type = 'checkbox';
       checkbox.checked = checked;
       checkbox.onchange = () => onChange(checkbox.checked);
-      row.appendChild(checkbox);
-      row.appendChild(document.createTextNode(label));
-      panel.appendChild(row);
+      const track = document.createElement('span');
+      track.className = 'ds-switch-track';
+      sw.appendChild(checkbox);
+      sw.appendChild(track);
+
+      row.appendChild(textWrap);
+      row.appendChild(sw);
+      toggleList.appendChild(row);
       return checkbox;
     };
 
-    const toggleSubtitles = checked => { setVisible(checked); paintBtn(); };
-    const checkbox = addToggle('Show subtitles', visible, toggleSubtitles);
-    addToggle('Show TOP', topVisible, checked => {
+    const toggleSubtitles = (checked) => { setVisible(checked); paintBtn(); };
+    const masterCheckbox = addToggle('Показать субтитры', visible, toggleSubtitles, 'Alt+S');
+    addToggle('Дорожка TOP', topVisible, (checked) => {
       topVisible = checked;
       updateSubs();
       save();
     });
-    addToggle('Show BOTTOM', bottomVisible, checked => {
+    addToggle('Дорожка BOTTOM', bottomVisible, (checked) => {
       bottomVisible = checked;
       updateSubs();
       save();
     });
+    visCard.appendChild(toggleList);
+    tabPanes.appearance.appendChild(visCard);
 
-    panel.appendChild(mkRow('Clear subtitles', () => {
-      topCues = []; bottomCues = []; topOffset = 0; bottomOffset = 0;
-      topFileName = null; bottomFileName = null;
-      updateSubs();
-      save(); refreshStatus();
-    }));
-
-    btn.onclick = () => {
-      panel.style.display = panel.style.display === 'none' ? 'flex' : 'none';
-      positionElements();
+    // Drag hint & reset positions
+    const posCard = document.createElement('div');
+    posCard.className = 'ds-card';
+    const dragHint = document.createElement('div');
+    dragHint.className = 'ds-hint';
+    dragHint.textContent = 'Перетаскивайте субтитры за маркер при наведении или с зажатым Alt.';
+    const resetPosBtn = document.createElement('button');
+    resetPosBtn.type = 'button';
+    resetPosBtn.className = 'ds-action-btn';
+    resetPosBtn.appendChild(createIcon('reset'));
+    resetPosBtn.appendChild(document.createTextNode('Сбросить позиции'));
+    resetPosBtn.onclick = () => {
+      topPos = { ...DEFAULT_TOP_POS };
+      bottomPos = { ...DEFAULT_BOTTOM_POS };
+      applyTrackPositions();
+      save();
     };
+    posCard.appendChild(dragHint);
+    posCard.appendChild(resetPosBtn);
+    tabPanes.appearance.appendChild(posCard);
+
+    switchTab(activeTab);
+
+    btn.onclick = () => setPanelOpen(!panelOpen);
     paintBtn();
 
     document.body.appendChild(btn);
     document.body.appendChild(panel);
 
-    // stop clicks on our UI from bubbling to the video player underneath —
-    // otherwise a fast double-click on a button (e.g. position ▲▼) reaches
-    // the player and triggers its native double-click-to-exit-fullscreen behavior
+    // Hover lock for auto-fade + prevent click/double-click leaking to player
     [btn, panel].forEach(el => {
+      el.addEventListener('mouseenter', () => {
+        uiHovered = true;
+        showControls();
+      });
+      el.addEventListener('mouseleave', () => {
+        uiHovered = false;
+        resetFadeTimer();
+      });
       el.addEventListener('click', e => e.stopPropagation());
       el.addEventListener('dblclick', e => e.stopPropagation());
       el.addEventListener('mousedown', e => e.stopPropagation());
     });
 
     if (onSubtitleKeydown) document.removeEventListener('keydown', onSubtitleKeydown);
-    onSubtitleKeydown = e => {
+    onSubtitleKeydown = (e) => {
       if (e.altKey && e.key.toLowerCase() === 's') {
-        checkbox.checked = !checkbox.checked;
-        toggleSubtitles(checkbox.checked);
+        masterCheckbox.checked = !masterCheckbox.checked;
+        toggleSubtitles(masterCheckbox.checked);
+      } else if (e.key === 'Escape' && panelOpen && activeModalCount === 0) {
+        setPanelOpen(false);
       }
     };
     document.addEventListener('keydown', onSubtitleKeydown);
+
+    showControls();
   }
 
   // ---------- positioning (fixed, computed from the video's on-screen rect) ----------
   function positionElements() {
     if (!currentVideo || !wrap) return;
     const r = currentVideo.getBoundingClientRect();
-    if (r.width === 0 || r.height === 0) return; // video hidden/not laid out yet
+    if (r.width === 0 || r.height === 0) return;
 
     wrap.style.left = r.left + 'px';
+    wrap.style.top = r.top + 'px';
     wrap.style.width = r.width + 'px';
-    wrap.style.top = (r.top + r.height * (subPosition / 100)) + 'px';
-    topBox.style.top = (r.height * topPositionOffset / 100) + 'px';
-    bottomBox.style.top = (r.height * bottomPositionOffset / 100) + 'px';
+    wrap.style.height = r.height + 'px';
+    applyTrackPositions();
+
+    const btnLeft = clamp(r.left + 12, 8, Math.max(8, window.innerWidth - 72));
+    const btnTop = clamp(r.top + r.height * 0.55, 8, Math.max(8, window.innerHeight - 44));
 
     if (btnEl) {
-      btnEl.style.left = (r.left + 8) + 'px';
-      btnEl.style.top = (r.top + r.height * 0.55) + 'px';
+      btnEl.style.left = btnLeft + 'px';
+      btnEl.style.top = btnTop + 'px';
     }
     if (panelEl) {
-      const panelTop = r.top + r.height * 0.55 + 26;
-      panelEl.style.left = (r.left + 8) + 'px';
-      panelEl.style.top = panelTop + 'px';
-      panelEl.style.maxHeight = Math.max(120, Math.min(window.innerHeight - panelTop - 10, window.innerHeight * 0.7)) + 'px';
+      const panelWidth = 296;
+      const panelLeft = clamp(btnLeft, 8, Math.max(8, window.innerWidth - panelWidth - 8));
+      const availableBelow = window.innerHeight - (btnTop + 40) - 10;
+      const availableAbove = btnTop - 16;
+
+      panelEl.style.left = panelLeft + 'px';
+      if (availableBelow >= 240 || availableBelow >= availableAbove) {
+        const panelTop = btnTop + 38;
+        panelEl.style.top = panelTop + 'px';
+        panelEl.style.bottom = 'auto';
+        panelEl.style.maxHeight = Math.max(160, Math.min(availableBelow, window.innerHeight * 0.72)) + 'px';
+      } else {
+        panelEl.style.top = 'auto';
+        panelEl.style.bottom = (window.innerHeight - btnTop + 6) + 'px';
+        panelEl.style.maxHeight = Math.max(160, Math.min(availableAbove, window.innerHeight * 0.72)) + 'px';
+      }
     }
   }
 
   // ---------- fullscreen handling ----------
-  // The Fullscreen API only renders the fullscreened element's subtree —
-  // anything appended elsewhere (like document.body) becomes invisible.
-  // Reparent our elements into whatever is currently fullscreened.
   function getFullscreenElement() {
     return document.fullscreenElement || document.webkitFullscreenElement ||
       document.mozFullScreenElement || document.msFullscreenElement || null;
@@ -786,7 +2006,6 @@
   function ensureOverlay(video) {
     if (currentVideo === video && wrap && document.body.contains(wrap)) return;
 
-    // the video element changed (source swap) — clean up the previous overlay first
     if (currentVideo && currentVideo !== video) {
       currentVideo.removeEventListener('timeupdate', updateSubs);
     }
@@ -795,31 +2014,26 @@
     if (panelEl) panelEl.remove();
 
     currentVideo = video;
+    panelOpen = false;
+    uiHovered = false;
+    injectStyles();
 
     wrap = document.createElement('div');
-    wrap.style.cssText = `
-      position: fixed; pointer-events: none; z-index: 2147483647;
-      display: ${visible ? 'flex' : 'none'}; flex-direction: column; align-items: center;
-      font-family: Arial, sans-serif;
-    `;
+    wrap.className = 'ds-ui ds-sub-wrap';
+    wrap.style.display = visible ? 'block' : 'none';
 
-    topBox = document.createElement('div');
-    bottomBox = document.createElement('div');
-    for (const box of [topBox, bottomBox]) {
-      box.style.cssText = `
-        color: #fff; background: rgba(0,0,0,0.6);
-        padding: 2px 10px; margin: 2px 0; border-radius: 4px;
-        font-size: ${fontSize}px; line-height: 1.3; flex-shrink: 0;
-        position: relative; text-align: center; max-width: 90%;
-        text-shadow: 1px 1px 2px #000; white-space: pre-line;
-      `;
-    }
+    const topBuilt = createSubtitleTrack('top', () => topPos, (p) => { topPos = p; });
+    const bottomBuilt = createSubtitleTrack('bottom', () => bottomPos, (p) => { bottomPos = p; });
+    topTrack = topBuilt.track;
+    topTextEl = topBuilt.textEl;
+    bottomTrack = bottomBuilt.track;
+    bottomTextEl = bottomBuilt.textEl;
 
-    wrap.appendChild(topBox);
-    wrap.appendChild(bottomBox);
+    wrap.appendChild(topTrack);
+    wrap.appendChild(bottomTrack);
     document.body.appendChild(wrap);
     buildPanel();
-    reparentForFullscreen(); // in case we attach while already in fullscreen
+    reparentForFullscreen();
 
     video.addEventListener('timeupdate', updateSubs);
     updateSubs();
@@ -827,25 +2041,37 @@
     if (!window.__dualSubsGlobalListenersAttached) {
       window.__dualSubsGlobalListenersAttached = true;
       window.addEventListener('resize', positionElements);
-      window.addEventListener('scroll', positionElements, true); // capture: catches scroll on any ancestor container
-      setInterval(positionElements, 500); // fallback for layout changes that don't fire resize/scroll
+      window.addEventListener('scroll', positionElements, true);
+      document.addEventListener('mousemove', handlePlayerActivity, { passive: true });
+      document.addEventListener('mousedown', handlePlayerActivity, { passive: true });
+      document.addEventListener('touchstart', handlePlayerActivity, { passive: true });
+      window.addEventListener('keydown', (e) => {
+        if (e.key === 'Alt' && wrap) wrap.classList.add('ds-alt-held');
+      });
+      window.addEventListener('keyup', (e) => {
+        if (e.key === 'Alt' && wrap) wrap.classList.remove('ds-alt-held');
+      });
+      window.addEventListener('blur', () => {
+        if (wrap) wrap.classList.remove('ds-alt-held');
+      });
+      setInterval(positionElements, 500);
     }
   }
 
   function updateSubs() {
-    if (!currentVideo) return;
+    if (!currentVideo || !topTextEl || !bottomTextEl) return;
     const t = currentVideo.currentTime;
     const topText = findCue(topCues, t + topOffset);
     const bottomText = findCue(bottomCues, t + bottomOffset);
-    topBox.textContent = topText;
-    bottomBox.textContent = bottomText;
-    topBox.style.visibility = topVisible && topText ? 'visible' : 'hidden';
-    bottomBox.style.visibility = bottomVisible && bottomText ? 'visible' : 'hidden';
+    topTextEl.textContent = topText;
+    bottomTextEl.textContent = bottomText;
+    topTrack.classList.toggle('ds-track-hidden', !(topVisible && topText));
+    bottomTrack.classList.toggle('ds-track-hidden', !(bottomVisible && bottomText));
   }
 
-    // skip hover previews and hidden videos, the largest visible one is the player
+  // skip hover previews and hidden videos, the largest visible one is the player
   const MIN_VIDEO_WIDTH = 400;
-  const MIN_VIDEO_HEIGHT = 220; // comfortably above hover-preview thumbnail sizes on YT
+  const MIN_VIDEO_HEIGHT = 220;
 
   function isActuallyVisible(el) {
     const style = getComputedStyle(el);
@@ -856,9 +2082,9 @@
     let best = null, bestArea = 0;
     document.querySelectorAll('video').forEach(v => {
       const r = v.getBoundingClientRect();
-      if (r.width < MIN_VIDEO_WIDTH || r.height < MIN_VIDEO_HEIGHT) return; // too small to be the real player
-      if (r.bottom < 0 || r.right < 0 || r.top > window.innerHeight || r.left > window.innerWidth) return; // offscreen
-      if (!isActuallyVisible(v)) return; // e.g. a hidden <video> some sites keep in the DOM
+      if (r.width < MIN_VIDEO_WIDTH || r.height < MIN_VIDEO_HEIGHT) return;
+      if (r.bottom < 0 || r.right < 0 || r.top > window.innerHeight || r.left > window.innerWidth) return;
+      if (!isActuallyVisible(v)) return;
       const area = r.width * r.height;
       if (area > bestArea) { bestArea = area; best = v; }
     });
@@ -866,7 +2092,6 @@
   }
 
   function scan(full) {
-    // already attached to a live <video>: don't re-measure on every DOM change
     if (!full && currentVideo && currentVideo.isConnected) return;
     const video = pickMainVideo();
     if (!video) return;
