@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Dual Subs Anywhere
 // @namespace    https://github.com/v1tharr/dualsubs-anywhere
-// @version      0.5.1
+// @version      1.0.0
 // @description  Overlay two subtitle tracks (e.g. English + Russian) on top of any HTML5 video, on any site
 // @author       v1tharr
 // @match        *://*/*
@@ -333,6 +333,7 @@ if (typeof module !== 'undefined' && module.exports) {
     '| DecompressionStream supported:', typeof DecompressionStream !== 'undefined');
   const STORAGE_KEY = 'dualsubs:' + location.hostname + location.pathname + location.search;
   const API_KEY_STORAGE_KEY = 'dualsubs:opensubtitles-api-key';
+  const UI_LANG_STORAGE_KEY = 'dualsubs:ui-lang';
 
   // The video is often inside a cross-origin player iframe, whose own title
   // is useless — ask the top frame for its title via postMessage instead.
@@ -393,7 +394,121 @@ if (typeof module !== 'undefined' && module.exports) {
     minus: '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M5 12h14"/></svg>',
     plus: '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>',
     grip: '<svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><circle cx="9" cy="6" r="1.6"/><circle cx="15" cy="6" r="1.6"/><circle cx="9" cy="12" r="1.6"/><circle cx="15" cy="12" r="1.6"/><circle cx="9" cy="18" r="1.6"/><circle cx="15" cy="18" r="1.6"/></svg>',
-    external: '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 5h5v5"/><path d="M10 14 19 5"/><path d="M19 14v5H5V5h5"/></svg>'
+    external: '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 5h5v5"/><path d="M10 14 19 5"/><path d="M19 14v5H5V5h5"/></svg>',
+    globe: '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3a14 14 0 0 1 0 18"/><path d="M12 3a14 14 0 0 0 0 18"/></svg>'
+  };
+
+  const I18N = {
+    ru: {
+      ccTitle: 'Dual Subtitles (Alt+S)',
+      close: 'Закрыть',
+      langTitle: 'Сменить язык интерфейса (RU / EN)',
+      tabSources: 'Источники',
+      tabSync: 'Синхр.',
+      tabAppearance: 'Вид',
+      autoFind: 'Автопоиск',
+      clearSubs: 'Очистить субтитры',
+      notLoaded: 'Не загружено',
+      resetOffset: 'Сбросить смещение в 0.0s',
+      offsetUnit: 'с',
+      fontSize: 'Размер шрифта',
+      fontMinus: 'Уменьшить шрифт',
+      fontPlus: 'Увеличить шрифт',
+      showSubs: 'Показать субтитры',
+      trackTop: 'Дорожка TOP',
+      trackBottom: 'Дорожка BOTTOM',
+      dragHint: 'Перетаскивайте субтитры за маркер при наведении или с зажатым Alt.',
+      resetPos: 'Сбросить позиции',
+      dragHandleTitle: (slot) => `Перетащить дорожку ${slot} (или Alt + клик по тексту)`,
+      cancel: 'Отмена',
+      save: 'Сохранить',
+      search: 'Поиск',
+      loading: 'Загрузка...',
+      downloading: 'Скачивание...',
+      fileReadError: (name) => `Не удалось прочитать файл: ${name}`,
+      noCuesError: (name) => `В файле «${name}» не найдены строки субтитров — проверьте файл.`,
+      subsLoaded: (slot, name) => `Субтитры ${slot} загружены: ${name}`,
+      zipOpenError: (msg) => `Не удалось открыть zip: ${msg}`,
+      zipReadError: 'Не удалось прочитать zip-файл с диска.',
+      zipPickerTitle: (slot) => `Выберите файл субтитров (${slot})`,
+      noSrtInZip: 'В этом архиве не найдено .srt файлов.',
+      noCuesPickAnother: 'В этом файле нет строк субтитров — выберите другой.',
+      entryReadError: (msg) => `Не удалось прочитать файл: ${msg}`,
+      apiKeyTitle: 'API-ключ OpenSubtitles',
+      apiKeyHint: 'Введите бесплатный API-ключ OpenSubtitles (opensubtitles.com → Consumers → API).',
+      apiKeyLink: 'Получить ключ на OpenSubtitles',
+      apiKeyPlaceholder: 'Вставьте API-ключ...',
+      apiKeyEmpty: 'Введите API-ключ.',
+      autoFindUnavailable: 'Автопоиск недоступен в этой сборке.',
+      searchingToast: (q, l) => `Поиск на OpenSubtitles: «${q}» (${l})...`,
+      noResultsToast: (q) => `По запросу «${q}» ничего не найдено. Попробуйте загрузить файл вручную.`,
+      searchFailedToast: (msg) => `Ошибка поиска: ${msg}`,
+      searchModalTitle: (slot) => `Автопоиск дорожки ${slot}`,
+      searchPlaceholder: 'Название фильма / серии',
+      langOther: 'Другой...',
+      langOtherPlaceholder: 'Код ISO 639-1, например sv',
+      langListLink: 'Полный список кодов языков',
+      resultsTitle: (slot) => `Выберите результат (${slot})`,
+      downloadsCount: (n) => `${n} скачиваний`,
+      noCuesResult: 'В этом результате нет читаемых субтитров — выберите другой.',
+      downloadsLeft: (rem, req) => `Осталось скачиваний на OpenSubtitles сегодня: ${rem}${typeof req === 'number' ? ' / ' + req : ''}`,
+      downloadFailed: (msg) => `Ошибка: ${msg}`
+    },
+    en: {
+      ccTitle: 'Dual Subtitles (Alt+S)',
+      close: 'Close',
+      langTitle: 'Switch interface language (RU / EN)',
+      tabSources: 'Sources',
+      tabSync: 'Sync',
+      tabAppearance: 'Style',
+      autoFind: 'Auto-find',
+      clearSubs: 'Clear subtitles',
+      notLoaded: 'Not loaded',
+      resetOffset: 'Reset offset to 0.0s',
+      offsetUnit: 's',
+      fontSize: 'Font size',
+      fontMinus: 'Decrease font size',
+      fontPlus: 'Increase font size',
+      showSubs: 'Show subtitles',
+      trackTop: 'TOP track',
+      trackBottom: 'BOTTOM track',
+      dragHint: 'Drag subtitles using the hover handle or Alt + click on text.',
+      resetPos: 'Reset positions',
+      dragHandleTitle: (slot) => `Drag ${slot} track (or Alt + click text)`,
+      cancel: 'Cancel',
+      save: 'Save',
+      search: 'Search',
+      loading: 'Loading...',
+      downloading: 'Downloading...',
+      fileReadError: (name) => `Failed to read file: ${name}`,
+      noCuesError: (name) => `No subtitle lines found in "${name}" — is this the right file?`,
+      subsLoaded: (slot, name) => `${slot} subtitles loaded: ${name}`,
+      zipOpenError: (msg) => `Failed to open zip: ${msg}`,
+      zipReadError: 'Failed to read the zip file from disk.',
+      zipPickerTitle: (slot) => `Pick a subtitle file (${slot})`,
+      noSrtInZip: 'No .srt files found inside this zip.',
+      noCuesPickAnother: 'No subtitle lines found in this file — pick another one.',
+      entryReadError: (msg) => `Failed to read this file: ${msg}`,
+      apiKeyTitle: 'OpenSubtitles API Key',
+      apiKeyHint: 'Enter your free OpenSubtitles API key (opensubtitles.com → Consumers → API).',
+      apiKeyLink: 'Get OpenSubtitles API key',
+      apiKeyPlaceholder: 'Paste API key...',
+      apiKeyEmpty: 'Please enter an API key.',
+      autoFindUnavailable: 'Auto-find is not available in this build.',
+      searchingToast: (q, l) => `Searching OpenSubtitles for "${q}" (${l})...`,
+      noResultsToast: (q) => `No results found for "${q}". Try loading a file manually.`,
+      searchFailedToast: (msg) => `Search failed: ${msg}`,
+      searchModalTitle: (slot) => `Auto-find ${slot} track`,
+      searchPlaceholder: 'Movie / episode title',
+      langOther: 'Other...',
+      langOtherPlaceholder: 'ISO 639-1 code, e.g. sv',
+      langListLink: 'Full language code list',
+      resultsTitle: (slot) => `Pick a result (${slot})`,
+      downloadsCount: (n) => `${n} downloads`,
+      noCuesResult: 'This result had no readable subtitle lines — pick another.',
+      downloadsLeft: (rem, req) => `OpenSubtitles downloads left today: ${rem}${typeof req === 'number' ? ' / ' + req : ''}`,
+      downloadFailed: (msg) => `Failed: ${msg}`
+    }
   };
 
   function createIcon(name) {
@@ -515,6 +630,32 @@ if (typeof module !== 'undefined' && module.exports) {
         font-weight: 600;
         color: #f4f4f5;
         letter-spacing: 0.01em;
+      }
+      .ds-lang-btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        height: 22px;
+        padding: 0 7px;
+        margin-left: 4px;
+        background: rgba(255, 255, 255, 0.06);
+        border: 1px solid rgba(255, 255, 255, 0.08);
+        border-radius: 7px;
+        color: #d4d4d8;
+        font-size: 10.5px;
+        font-weight: 600;
+        letter-spacing: 0.03em;
+        cursor: pointer;
+        user-select: none;
+        transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, transform 0.1s ease;
+      }
+      .ds-lang-btn:hover {
+        background: rgba(255, 255, 255, 0.14);
+        border-color: rgba(255, 255, 255, 0.16);
+        color: #ffffff;
+      }
+      .ds-lang-btn:active {
+        transform: scale(0.95);
       }
       .ds-icon-btn {
         display: inline-flex;
@@ -1171,6 +1312,13 @@ if (typeof module !== 'undefined' && module.exports) {
   let topVisible = true, bottomVisible = true;
   let activeSlot = null;
   let activeTab = 'sources';
+  let uiLang = (navigator.language || '').toLowerCase().startsWith('ru') ? 'ru' : 'en';
+
+  const t = (key, ...args) => {
+    const dict = I18N[uiLang] || I18N.en;
+    const val = dict[key];
+    return typeof val === 'function' ? val(...args) : val;
+  };
 
   let wrap, topTrack, bottomTrack, topTextEl, bottomTextEl, currentVideo;
   let btnEl, panelEl;
@@ -1185,44 +1333,50 @@ if (typeof module !== 'undefined' && module.exports) {
   let refreshStatus = () => {};
   let refreshOffsets = () => {};
   let refreshFontUI = () => {};
+  let refreshLanguage = () => {};
 
   const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
   const round1 = (value) => Math.round(value * 10) / 10;
 
   function loadSaved(callback) {
-    window.DualSubsStorage.get(STORAGE_KEY, (data) => {
-      if (data) {
-        topCues = data.top || [];
-        bottomCues = data.bottom || [];
-        topOffset = round1(data.topOffset || 0);
-        bottomOffset = round1(data.bottomOffset || 0);
-        topFileName = data.topFileName || null;
-        bottomFileName = data.bottomFileName || null;
-        fontSize = clamp(data.fontSize || 20, 10, 48);
-        visible = data.visible !== false;
-        topVisible = data.topVisible !== false;
-        bottomVisible = data.bottomVisible !== false;
-
-        if (data.topPos && typeof data.topPos.x === 'number' && typeof data.topPos.y === 'number') {
-          topPos = { x: clamp(data.topPos.x, 5, 95), y: clamp(data.topPos.y, 5, 95) };
-        } else if (typeof data.subPosition === 'number') {
-          const legacyTopY = clamp(data.subPosition + (data.topPositionOffset || 0), 5, 95);
-          topPos = { x: 50, y: round1(legacyTopY) };
-        }
-
-        if (data.bottomPos && typeof data.bottomPos.x === 'number' && typeof data.bottomPos.y === 'number') {
-          bottomPos = { x: clamp(data.bottomPos.x, 5, 95), y: clamp(data.bottomPos.y, 5, 95) };
-        } else if (typeof data.subPosition === 'number') {
-          const base = data.subPosition + (data.bottomPositionOffset || 0);
-          const legacyBottomY = clamp(
-            Math.abs(base - topPos.y) < 4 ? topPos.y + 10 : base,
-            5,
-            95
-          );
-          bottomPos = { x: 50, y: round1(legacyBottomY) };
-        }
+    window.DualSubsStorage.get(UI_LANG_STORAGE_KEY, (savedLang) => {
+      if (savedLang === 'ru' || savedLang === 'en') {
+        uiLang = savedLang;
       }
-      callback();
+      window.DualSubsStorage.get(STORAGE_KEY, (data) => {
+        if (data) {
+          topCues = data.top || [];
+          bottomCues = data.bottom || [];
+          topOffset = round1(data.topOffset || 0);
+          bottomOffset = round1(data.bottomOffset || 0);
+          topFileName = data.topFileName || null;
+          bottomFileName = data.bottomFileName || null;
+          fontSize = clamp(data.fontSize || 20, 10, 48);
+          visible = data.visible !== false;
+          topVisible = data.topVisible !== false;
+          bottomVisible = data.bottomVisible !== false;
+
+          if (data.topPos && typeof data.topPos.x === 'number' && typeof data.topPos.y === 'number') {
+            topPos = { x: clamp(data.topPos.x, 5, 95), y: clamp(data.topPos.y, 5, 95) };
+          } else if (typeof data.subPosition === 'number') {
+            const legacyTopY = clamp(data.subPosition + (data.topPositionOffset || 0), 5, 95);
+            topPos = { x: 50, y: round1(legacyTopY) };
+          }
+
+          if (data.bottomPos && typeof data.bottomPos.x === 'number' && typeof data.bottomPos.y === 'number') {
+            bottomPos = { x: clamp(data.bottomPos.x, 5, 95), y: clamp(data.bottomPos.y, 5, 95) };
+          } else if (typeof data.subPosition === 'number') {
+            const base = data.subPosition + (data.bottomPositionOffset || 0);
+            const legacyBottomY = clamp(
+              Math.abs(base - topPos.y) < 4 ? topPos.y + 10 : base,
+              5,
+              95
+            );
+            bottomPos = { x: 50, y: round1(legacyBottomY) };
+          }
+        }
+        callback();
+      });
     });
   }
 
@@ -1376,7 +1530,7 @@ if (typeof module !== 'undefined' && module.exports) {
       } else {
         const reader = new FileReader();
         reader.onload = () => applyCues(activeSlot, reader.result, file.name);
-        reader.onerror = () => showToast('Failed to read file: ' + file.name, true);
+        reader.onerror = () => showToast(t('fileReadError', file.name), true);
         reader.readAsText(file, 'utf-8');
       }
     };
@@ -1386,7 +1540,7 @@ if (typeof module !== 'undefined' && module.exports) {
   function applyCues(slot, text, fileName) {
     const cues = parseSRT(text);
     if (cues.length === 0) {
-      showToast('No subtitle lines found in "' + fileName + '" — is this the right file?', true);
+      showToast(t('noCuesError', fileName), true);
       return;
     }
     if (slot === 'top') { topCues = cues; topFileName = fileName; }
@@ -1394,7 +1548,7 @@ if (typeof module !== 'undefined' && module.exports) {
     save();
     refreshStatus();
     updateSubs();
-    showToast((slot === 'top' ? 'TOP' : 'BOTTOM') + ' subtitles loaded: ' + fileName, false);
+    showToast(t('subsLoaded', slot === 'top' ? 'TOP' : 'BOTTOM', fileName), false);
   }
 
   function handleZip(file) {
@@ -1409,15 +1563,15 @@ if (typeof module !== 'undefined' && module.exports) {
         showZipPicker(zipData, entries);
       } catch (err) {
         console.error('[DualSubs] zip parse error', err);
-        showZipPicker(null, [], 'Failed to open zip: ' + err.message);
+        showZipPicker(null, [], t('zipOpenError', err.message));
       }
     };
-    reader.onerror = () => showZipPicker(null, [], 'Failed to read the zip file from disk.');
+    reader.onerror = () => showZipPicker(null, [], t('zipReadError'));
     reader.readAsArrayBuffer(file);
   }
 
   function showZipPicker(zipData, entries, errorMsg) {
-    const { box, close } = createModal(`Pick a subtitle file (${activeSlot.toUpperCase()})`, true);
+    const { box, close } = createModal(t('zipPickerTitle', activeSlot.toUpperCase()), true);
 
     const status = document.createElement('div');
     status.className = 'ds-modal-status';
@@ -1427,7 +1581,7 @@ if (typeof module !== 'undefined' && module.exports) {
       status.textContent = errorMsg;
       status.classList.add('ds-error');
     } else if (entries.length === 0) {
-      status.textContent = 'No .srt files found inside this zip.';
+      status.textContent = t('noSrtInZip');
       status.classList.add('ds-error');
     }
 
@@ -1439,12 +1593,12 @@ if (typeof module !== 'undefined' && module.exports) {
       row.textContent = entry.name;
       row.onclick = async () => {
         status.classList.remove('ds-error');
-        status.textContent = 'Loading...';
+        status.textContent = t('loading');
         try {
           const text = await withTimeout(window.DualSubsZip.readEntry(zipData, entry), 15000, 'Reading file');
           const cues = parseSRT(text);
           if (cues.length === 0) {
-            status.textContent = 'No subtitle lines found in this file — pick another one.';
+            status.textContent = t('noCuesPickAnother');
             status.classList.add('ds-error');
             return;
           }
@@ -1452,7 +1606,7 @@ if (typeof module !== 'undefined' && module.exports) {
           close();
         } catch (err) {
           console.error('[DualSubs] entry read error', err);
-          status.textContent = 'Failed to read this file: ' + err.message;
+          status.textContent = t('entryReadError', err.message);
           status.classList.add('ds-error');
         }
       };
@@ -1465,7 +1619,7 @@ if (typeof module !== 'undefined' && module.exports) {
     const cancelBtn = document.createElement('button');
     cancelBtn.type = 'button';
     cancelBtn.className = 'ds-btn-ghost';
-    cancelBtn.textContent = 'Cancel';
+    cancelBtn.textContent = t('cancel');
     cancelBtn.onclick = close;
     actions.appendChild(cancelBtn);
     box.appendChild(actions);
@@ -1491,7 +1645,7 @@ if (typeof module !== 'undefined' && module.exports) {
       onComplete(val);
     };
 
-    const { overlay, box, close } = createModal('OpenSubtitles API Key', false);
+    const { overlay, box, close } = createModal(t('apiKeyTitle'), false);
 
     const origRemove = overlay.remove.bind(overlay);
     overlay.remove = () => {
@@ -1501,7 +1655,7 @@ if (typeof module !== 'undefined' && module.exports) {
 
     const hint = document.createElement('div');
     hint.className = 'ds-hint';
-    hint.textContent = 'Введите бесплатный API-ключ OpenSubtitles (opensubtitles.com → Consumers → API).';
+    hint.textContent = t('apiKeyHint');
     box.appendChild(hint);
 
     const link = document.createElement('a');
@@ -1509,14 +1663,14 @@ if (typeof module !== 'undefined' && module.exports) {
     link.href = 'https://www.opensubtitles.com/consumers';
     link.target = '_blank';
     link.rel = 'noopener noreferrer';
-    link.appendChild(document.createTextNode('Получить ключ на OpenSubtitles'));
+    link.appendChild(document.createTextNode(t('apiKeyLink')));
     link.appendChild(createIcon('external'));
     box.appendChild(link);
 
     const keyInput = document.createElement('input');
     keyInput.type = 'text';
     keyInput.className = 'ds-field';
-    keyInput.placeholder = 'Вставьте API-ключ...';
+    keyInput.placeholder = t('apiKeyPlaceholder');
     keyInput.autocomplete = 'off';
     keyInput.spellcheck = false;
     box.appendChild(keyInput);
@@ -1529,7 +1683,7 @@ if (typeof module !== 'undefined' && module.exports) {
     const submit = () => {
       const entered = keyInput.value.trim();
       if (!entered) {
-        status.textContent = 'Введите API-ключ.';
+        status.textContent = t('apiKeyEmpty');
         status.classList.add('ds-error');
         status.style.display = 'block';
         keyInput.focus();
@@ -1553,13 +1707,13 @@ if (typeof module !== 'undefined' && module.exports) {
     const cancelBtn = document.createElement('button');
     cancelBtn.type = 'button';
     cancelBtn.className = 'ds-btn-ghost';
-    cancelBtn.textContent = 'Cancel';
+    cancelBtn.textContent = t('cancel');
     cancelBtn.onclick = close;
 
     const saveBtn = document.createElement('button');
     saveBtn.type = 'button';
     saveBtn.className = 'ds-btn-primary';
-    saveBtn.textContent = 'Save';
+    saveBtn.textContent = t('save');
     saveBtn.onclick = submit;
 
     btnRow.appendChild(cancelBtn);
@@ -1589,25 +1743,25 @@ if (typeof module !== 'undefined' && module.exports) {
 
   async function autoFindSubtitles(slot) {
     if (!window.DualSubsAPI) {
-      showToast('Auto-find is not available in this build.', true);
+      showToast(t('autoFindUnavailable'), true);
       return;
     }
     getApiKey(async (apiKey) => {
       if (!apiKey) return;
       const guessed = await getBestTitle();
       showSearchSetupModal(slot, guessed, (query, lang) => {
-        showToast('Searching OpenSubtitles for "' + query + '" (' + lang + ')...', false);
+        showToast(t('searchingToast', query, lang), false);
         window.DualSubsAPI.search(apiKey, query, lang)
           .then(results => {
             if (results.length === 0) {
-              showToast('No results found for "' + query + '". Try loading a file manually.', true);
+              showToast(t('noResultsToast', query), true);
               return;
             }
             showSearchResultsPicker(slot, apiKey, results);
           })
           .catch(err => {
             console.error('[DualSubs] OpenSubtitles search failed', err);
-            showToast('Search failed: ' + err.message, true);
+            showToast(t('searchFailedToast', err.message), true);
           });
       });
     });
@@ -1615,13 +1769,13 @@ if (typeof module !== 'undefined' && module.exports) {
 
   function showSearchSetupModal(slot, guessedTitle, onSearch) {
     const defaultLang = slot === 'top' ? 'en' : 'ru';
-    const { box, close } = createModal('Auto-find ' + slot.toUpperCase() + ' track', false);
+    const { box, close } = createModal(t('searchModalTitle', slot.toUpperCase()), false);
 
     const queryInput = document.createElement('input');
     queryInput.type = 'text';
     queryInput.className = 'ds-field';
     queryInput.value = guessedTitle;
-    queryInput.placeholder = 'Movie / episode title';
+    queryInput.placeholder = t('searchPlaceholder');
     box.appendChild(queryInput);
 
     const langSelect = document.createElement('select');
@@ -1635,14 +1789,14 @@ if (typeof module !== 'undefined' && module.exports) {
     });
     const otherOpt = document.createElement('option');
     otherOpt.value = '__other__';
-    otherOpt.textContent = 'Other...';
+    otherOpt.textContent = t('langOther');
     langSelect.appendChild(otherOpt);
     box.appendChild(langSelect);
 
     const otherInput = document.createElement('input');
     otherInput.type = 'text';
     otherInput.className = 'ds-field';
-    otherInput.placeholder = 'ISO 639-1 code, e.g. sv';
+    otherInput.placeholder = t('langOtherPlaceholder');
     otherInput.style.display = 'none';
     box.appendChild(otherInput);
     langSelect.onchange = () => {
@@ -1655,7 +1809,7 @@ if (typeof module !== 'undefined' && module.exports) {
     helpLink.href = 'https://en.wikipedia.org/wiki/List_of_ISO_639_language_codes';
     helpLink.target = '_blank';
     helpLink.rel = 'noopener noreferrer';
-    helpLink.appendChild(document.createTextNode('Full language code list'));
+    helpLink.appendChild(document.createTextNode(t('langListLink')));
     helpLink.appendChild(createIcon('external'));
     box.appendChild(helpLink);
 
@@ -1681,13 +1835,13 @@ if (typeof module !== 'undefined' && module.exports) {
     const cancelBtn = document.createElement('button');
     cancelBtn.type = 'button';
     cancelBtn.className = 'ds-btn-ghost';
-    cancelBtn.textContent = 'Cancel';
+    cancelBtn.textContent = t('cancel');
     cancelBtn.onclick = close;
 
     const searchBtn = document.createElement('button');
     searchBtn.type = 'button';
     searchBtn.className = 'ds-btn-primary';
-    searchBtn.textContent = 'Search';
+    searchBtn.textContent = t('search');
     searchBtn.onclick = submit;
 
     btnRow.appendChild(cancelBtn);
@@ -1699,7 +1853,7 @@ if (typeof module !== 'undefined' && module.exports) {
   }
 
   function showSearchResultsPicker(slot, apiKey, results) {
-    const { box, close } = createModal(`Pick a result (${slot.toUpperCase()})`, true);
+    const { box, close } = createModal(t('resultsTitle', slot.toUpperCase()), true);
 
     const status = document.createElement('div');
     status.className = 'ds-modal-status';
@@ -1710,27 +1864,27 @@ if (typeof module !== 'undefined' && module.exports) {
     results.forEach(r => {
       const row = document.createElement('div');
       row.className = 'ds-list-item';
-      row.textContent = `[${r.language}] ${r.releaseName} (${r.downloadCount} downloads)`;
+      row.textContent = `[${r.language}] ${r.releaseName} (${t('downloadsCount', r.downloadCount)})`;
       row.onclick = async () => {
         status.classList.remove('ds-error');
-        status.textContent = 'Downloading...';
+        status.textContent = t('downloading');
         try {
           const { link, remaining, requests } = await window.DualSubsAPI.requestDownloadLink(apiKey, r.fileId);
           const text = await window.DualSubsAPI.fetchText(link);
           const cues = parseSRT(text);
           if (cues.length === 0) {
-            status.textContent = 'This result had no readable subtitle lines — pick another.';
+            status.textContent = t('noCuesResult');
             status.classList.add('ds-error');
             return;
           }
           applyCues(slot, text, r.releaseName + '.srt');
           close();
           if (typeof remaining === 'number') {
-            showToast('OpenSubtitles downloads left today: ' + remaining + (typeof requests === 'number' ? ' / ' + requests : ''), false);
+            showToast(t('downloadsLeft', remaining, requests), false);
           }
         } catch (err) {
           console.error('[DualSubs] OpenSubtitles download failed', err);
-          status.textContent = 'Failed: ' + err.message;
+          status.textContent = t('downloadFailed', err.message);
           status.classList.add('ds-error');
         }
       };
@@ -1743,7 +1897,7 @@ if (typeof module !== 'undefined' && module.exports) {
     const cancelBtn = document.createElement('button');
     cancelBtn.type = 'button';
     cancelBtn.className = 'ds-btn-ghost';
-    cancelBtn.textContent = 'Cancel';
+    cancelBtn.textContent = t('cancel');
     cancelBtn.onclick = close;
     actions.appendChild(cancelBtn);
     box.appendChild(actions);
@@ -1768,7 +1922,7 @@ if (typeof module !== 'undefined' && module.exports) {
 
     const handle = document.createElement('div');
     handle.className = 'ds-drag-handle';
-    handle.title = 'Перетащить дорожку ' + slot.toUpperCase() + ' (или Alt + клик по тексту)';
+    handle.title = t('dragHandleTitle', slot.toUpperCase());
     handle.appendChild(createIcon('grip'));
 
     const textEl = document.createElement('div');
@@ -1850,7 +2004,7 @@ if (typeof module !== 'undefined' && module.exports) {
     btn.type = 'button';
     btnEl = btn;
     btn.className = 'ds-ui ds-btn ds-hud-control';
-    btn.title = 'Dual Subtitles (Alt+S)';
+    btn.title = t('ccTitle');
 
     const btnDot = document.createElement('span');
     btnDot.className = 'ds-btn-dot';
@@ -1887,10 +2041,24 @@ if (typeof module !== 'undefined' && module.exports) {
     titleWrap.className = 'ds-panel-title';
     titleWrap.appendChild(createIcon('cc'));
     titleWrap.appendChild(document.createTextNode('DualSubs'));
+
+    const langBtn = document.createElement('button');
+    langBtn.type = 'button';
+    langBtn.className = 'ds-lang-btn';
+    langBtn.appendChild(createIcon('globe'));
+    const langText = document.createElement('span');
+    langBtn.appendChild(langText);
+    langBtn.onclick = () => {
+      uiLang = uiLang === 'ru' ? 'en' : 'ru';
+      window.DualSubsStorage.set(UI_LANG_STORAGE_KEY, uiLang);
+      refreshLanguage();
+    };
+    titleWrap.appendChild(langBtn);
+
     const closeBtn = document.createElement('button');
     closeBtn.type = 'button';
     closeBtn.className = 'ds-icon-btn';
-    closeBtn.title = 'Закрыть';
+    closeBtn.title = t('close');
     closeBtn.appendChild(createIcon('close'));
     closeBtn.onclick = () => setPanelOpen(false);
     header.appendChild(titleWrap);
@@ -1899,13 +2067,14 @@ if (typeof module !== 'undefined' && module.exports) {
 
     // Tabs
     const tabDefs = [
-      { id: 'sources', label: 'Источники', icon: 'folder' },
-      { id: 'sync', label: 'Синхр.', icon: 'clock' },
-      { id: 'appearance', label: 'Вид', icon: 'sliders' }
+      { id: 'sources', key: 'tabSources', icon: 'folder' },
+      { id: 'sync', key: 'tabSync', icon: 'clock' },
+      { id: 'appearance', key: 'tabAppearance', icon: 'sliders' }
     ];
     const tabsBar = document.createElement('div');
     tabsBar.className = 'ds-tabs';
     const tabButtons = {};
+    const tabLabels = {};
     const tabPanes = {};
 
     const switchTab = (id) => {
@@ -1925,10 +2094,12 @@ if (typeof module !== 'undefined' && module.exports) {
       tabBtn.type = 'button';
       tabBtn.className = 'ds-tab';
       tabBtn.appendChild(createIcon(def.icon));
-      tabBtn.appendChild(document.createTextNode(def.label));
+      const tabLabel = document.createElement('span');
+      tabBtn.appendChild(tabLabel);
       tabBtn.onclick = () => switchTab(def.id);
       tabsBar.appendChild(tabBtn);
       tabButtons[def.id] = tabBtn;
+      tabLabels[def.id] = tabLabel;
 
       const pane = document.createElement('div');
       pane.className = 'ds-tab-pane';
@@ -1939,7 +2110,8 @@ if (typeof module !== 'undefined' && module.exports) {
     panel.appendChild(tabsBar);
     panel.appendChild(body);
 
-    // ===== TAB 1: Источники =====
+    // ===== TAB 1: Sources =====
+    const searchBtnLabels = [];
     const createSourceCard = (slot, badgeText) => {
       const card = document.createElement('div');
       card.className = 'ds-card';
@@ -1979,7 +2151,9 @@ if (typeof module !== 'undefined' && module.exports) {
         searchBtn.type = 'button';
         searchBtn.className = 'ds-action-btn';
         searchBtn.appendChild(createIcon('search'));
-        searchBtn.appendChild(document.createTextNode('Автопоиск'));
+        const searchLabel = document.createElement('span');
+        searchBtn.appendChild(searchLabel);
+        searchBtnLabels.push(searchLabel);
         searchBtn.onclick = () => autoFindSubtitles(slot);
         btnGroup.appendChild(searchBtn);
       }
@@ -1997,7 +2171,8 @@ if (typeof module !== 'undefined' && module.exports) {
     clearBtn.type = 'button';
     clearBtn.className = 'ds-action-btn ds-danger';
     clearBtn.appendChild(createIcon('trash'));
-    clearBtn.appendChild(document.createTextNode('Очистить субтитры'));
+    const clearLabel = document.createElement('span');
+    clearBtn.appendChild(clearLabel);
     clearBtn.onclick = () => {
       topCues = []; bottomCues = [];
       topOffset = 0; bottomOffset = 0;
@@ -2013,16 +2188,17 @@ if (typeof module !== 'undefined' && module.exports) {
       const updateSlotStatus = (ui, fileName) => {
         ui.status.classList.toggle('ds-loaded', Boolean(fileName));
         ui.statusIcon.style.display = fileName ? 'inline-flex' : 'none';
-        ui.statusName.textContent = fileName || 'Не загружено';
+        ui.statusName.textContent = fileName || t('notLoaded');
         ui.status.title = fileName || '';
       };
       updateSlotStatus(topSource, topFileName);
       updateSlotStatus(bottomSource, bottomFileName);
     };
-    refreshStatus();
 
-    // ===== TAB 2: Синхронизация =====
+    // ===== TAB 2: Sync =====
     const offsetRefreshers = [];
+    const offsetUnits = [];
+    const offsetResetBtns = [];
     const createOffsetCard = (badgeText, get, set) => {
       const card = document.createElement('div');
       card.className = 'ds-card';
@@ -2036,8 +2212,8 @@ if (typeof module !== 'undefined' && module.exports) {
       const resetBtn = document.createElement('button');
       resetBtn.type = 'button';
       resetBtn.className = 'ds-icon-btn';
-      resetBtn.title = 'Сбросить смещение в 0.0s';
       resetBtn.appendChild(createIcon('reset'));
+      offsetResetBtns.push(resetBtn);
 
       head.appendChild(badge);
       head.appendChild(resetBtn);
@@ -2055,7 +2231,7 @@ if (typeof module !== 'undefined' && module.exports) {
       input.setAttribute('aria-label', badgeText + ' offset seconds');
       const unit = document.createElement('span');
       unit.className = 'ds-stepper-unit';
-      unit.textContent = 's';
+      offsetUnits.push(unit);
       inputWrap.appendChild(input);
       inputWrap.appendChild(unit);
 
@@ -2120,7 +2296,7 @@ if (typeof module !== 'undefined' && module.exports) {
     tabPanes.sync.appendChild(createOffsetCard('BOTTOM', () => bottomOffset, v => (bottomOffset = v)));
     refreshOffsets = () => offsetRefreshers.forEach(fn => fn());
 
-    // ===== TAB 3: Вид =====
+    // ===== TAB 3: Appearance =====
     const fontCard = document.createElement('div');
     fontCard.className = 'ds-card';
 
@@ -2129,7 +2305,8 @@ if (typeof module !== 'undefined' && module.exports) {
     const fontLabel = document.createElement('span');
     fontLabel.className = 'ds-toggle-label';
     fontLabel.appendChild(createIcon('type'));
-    fontLabel.appendChild(document.createTextNode('Размер шрифта'));
+    const fontLabelText = document.createElement('span');
+    fontLabel.appendChild(fontLabelText);
     const fontBadge = document.createElement('span');
     fontBadge.className = 'ds-pill-value';
     fontHead.appendChild(fontLabel);
@@ -2142,7 +2319,6 @@ if (typeof module !== 'undefined' && module.exports) {
     const fMinus = document.createElement('button');
     fMinus.type = 'button';
     fMinus.className = 'ds-icon-btn';
-    fMinus.title = 'Уменьшить шрифт';
     fMinus.appendChild(createIcon('minus'));
 
     const fontSlider = document.createElement('input');
@@ -2156,7 +2332,6 @@ if (typeof module !== 'undefined' && module.exports) {
     const fPlus = document.createElement('button');
     fPlus.type = 'button';
     fPlus.className = 'ds-icon-btn';
-    fPlus.title = 'Увеличить шрифт';
     fPlus.appendChild(createIcon('plus'));
 
     refreshFontUI = () => {
@@ -2187,13 +2362,14 @@ if (typeof module !== 'undefined' && module.exports) {
     const toggleList = document.createElement('div');
     toggleList.className = 'ds-toggle-list';
 
-    const addToggle = (label, checked, onChange, kbdHint) => {
+    const addToggle = (checked, onChange, kbdHint) => {
       const row = document.createElement('label');
       row.className = 'ds-toggle-row';
 
       const textWrap = document.createElement('span');
       textWrap.className = 'ds-toggle-label';
-      textWrap.appendChild(document.createTextNode(label));
+      const labelSpan = document.createElement('span');
+      textWrap.appendChild(labelSpan);
       if (kbdHint) {
         const kbd = document.createElement('span');
         kbd.className = 'ds-kbd';
@@ -2215,17 +2391,18 @@ if (typeof module !== 'undefined' && module.exports) {
       row.appendChild(textWrap);
       row.appendChild(sw);
       toggleList.appendChild(row);
-      return checkbox;
+      return { checkbox, labelSpan };
     };
 
     const toggleSubtitles = (checked) => { setVisible(checked); paintBtn(); };
-    const masterCheckbox = addToggle('Показать субтитры', visible, toggleSubtitles, 'Alt+S');
-    addToggle('Дорожка TOP', topVisible, (checked) => {
+    const masterToggle = addToggle(visible, toggleSubtitles, 'Alt+S');
+    const masterCheckbox = masterToggle.checkbox;
+    const topToggle = addToggle(topVisible, (checked) => {
       topVisible = checked;
       updateSubs();
       save();
     });
-    addToggle('Дорожка BOTTOM', bottomVisible, (checked) => {
+    const bottomToggle = addToggle(bottomVisible, (checked) => {
       bottomVisible = checked;
       updateSubs();
       save();
@@ -2238,12 +2415,12 @@ if (typeof module !== 'undefined' && module.exports) {
     posCard.className = 'ds-card';
     const dragHint = document.createElement('div');
     dragHint.className = 'ds-hint';
-    dragHint.textContent = 'Перетаскивайте субтитры за маркер при наведении или с зажатым Alt.';
     const resetPosBtn = document.createElement('button');
     resetPosBtn.type = 'button';
     resetPosBtn.className = 'ds-action-btn';
     resetPosBtn.appendChild(createIcon('reset'));
-    resetPosBtn.appendChild(document.createTextNode('Сбросить позиции'));
+    const resetPosLabel = document.createElement('span');
+    resetPosBtn.appendChild(resetPosLabel);
     resetPosBtn.onclick = () => {
       topPos = { ...DEFAULT_TOP_POS };
       bottomPos = { ...DEFAULT_BOTTOM_POS };
@@ -2254,6 +2431,38 @@ if (typeof module !== 'undefined' && module.exports) {
     posCard.appendChild(resetPosBtn);
     tabPanes.appearance.appendChild(posCard);
 
+    refreshLanguage = () => {
+      btn.title = t('ccTitle');
+      langText.textContent = uiLang.toUpperCase();
+      langBtn.title = t('langTitle');
+      closeBtn.title = t('close');
+      for (const def of tabDefs) {
+        tabLabels[def.id].textContent = t(def.key);
+      }
+      searchBtnLabels.forEach(el => { el.textContent = t('autoFind'); });
+      clearLabel.textContent = t('clearSubs');
+      refreshStatus();
+      offsetUnits.forEach(el => { el.textContent = t('offsetUnit'); });
+      offsetResetBtns.forEach(el => { el.title = t('resetOffset'); });
+      fontLabelText.textContent = t('fontSize');
+      fMinus.title = t('fontMinus');
+      fPlus.title = t('fontPlus');
+      masterToggle.labelSpan.textContent = t('showSubs');
+      topToggle.labelSpan.textContent = t('trackTop');
+      bottomToggle.labelSpan.textContent = t('trackBottom');
+      dragHint.textContent = t('dragHint');
+      resetPosLabel.textContent = t('resetPos');
+      if (topTrack) {
+        const h = topTrack.querySelector('.ds-drag-handle');
+        if (h) h.title = t('dragHandleTitle', 'TOP');
+      }
+      if (bottomTrack) {
+        const h = bottomTrack.querySelector('.ds-drag-handle');
+        if (h) h.title = t('dragHandleTitle', 'BOTTOM');
+      }
+    };
+
+    refreshLanguage();
     switchTab(activeTab);
 
     btn.onclick = () => setPanelOpen(!panelOpen);
