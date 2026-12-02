@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Dual Subs Anywhere
 // @namespace    https://github.com/v1tharr/dualsubs-anywhere
-// @version      0.5.0
+// @version      0.5.1
 // @description  Overlay two subtitle tracks (e.g. English + Russian) on top of any HTML5 video, on any site
 // @author       v1tharr
 // @match        *://*/*
@@ -1355,6 +1355,8 @@ if (typeof module !== 'undefined' && module.exports) {
     overlay.addEventListener('dblclick', e => e.stopPropagation());
     overlay.addEventListener('mousedown', e => e.stopPropagation());
     overlay.addEventListener('keydown', e => e.stopPropagation());
+    overlay.addEventListener('keyup', e => e.stopPropagation());
+    overlay.addEventListener('keypress', e => e.stopPropagation());
 
     (getFullscreenElement() || document.body).appendChild(overlay);
     return { overlay, box, close };
@@ -1481,15 +1483,100 @@ if (typeof module !== 'undefined' && module.exports) {
     return cleanTitle(document.title);
   }
 
+  function showApiKeyModal(onComplete) {
+    let resolved = false;
+    const finish = (val) => {
+      if (resolved) return;
+      resolved = true;
+      onComplete(val);
+    };
+
+    const { overlay, box, close } = createModal('OpenSubtitles API Key', false);
+
+    const origRemove = overlay.remove.bind(overlay);
+    overlay.remove = () => {
+      origRemove();
+      finish(null);
+    };
+
+    const hint = document.createElement('div');
+    hint.className = 'ds-hint';
+    hint.textContent = 'Введите бесплатный API-ключ OpenSubtitles (opensubtitles.com → Consumers → API).';
+    box.appendChild(hint);
+
+    const link = document.createElement('a');
+    link.className = 'ds-link';
+    link.href = 'https://www.opensubtitles.com/consumers';
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    link.appendChild(document.createTextNode('Получить ключ на OpenSubtitles'));
+    link.appendChild(createIcon('external'));
+    box.appendChild(link);
+
+    const keyInput = document.createElement('input');
+    keyInput.type = 'text';
+    keyInput.className = 'ds-field';
+    keyInput.placeholder = 'Вставьте API-ключ...';
+    keyInput.autocomplete = 'off';
+    keyInput.spellcheck = false;
+    box.appendChild(keyInput);
+
+    const status = document.createElement('div');
+    status.className = 'ds-modal-status';
+    status.style.display = 'none';
+    box.appendChild(status);
+
+    const submit = () => {
+      const entered = keyInput.value.trim();
+      if (!entered) {
+        status.textContent = 'Введите API-ключ.';
+        status.classList.add('ds-error');
+        status.style.display = 'block';
+        keyInput.focus();
+        return;
+      }
+      resolved = true;
+      close();
+      onComplete(entered);
+    };
+
+    keyInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        submit();
+      }
+    });
+
+    const btnRow = document.createElement('div');
+    btnRow.className = 'ds-modal-actions';
+
+    const cancelBtn = document.createElement('button');
+    cancelBtn.type = 'button';
+    cancelBtn.className = 'ds-btn-ghost';
+    cancelBtn.textContent = 'Cancel';
+    cancelBtn.onclick = close;
+
+    const saveBtn = document.createElement('button');
+    saveBtn.type = 'button';
+    saveBtn.className = 'ds-btn-primary';
+    saveBtn.textContent = 'Save';
+    saveBtn.onclick = submit;
+
+    btnRow.appendChild(cancelBtn);
+    btnRow.appendChild(saveBtn);
+    box.appendChild(btnRow);
+
+    keyInput.focus();
+  }
+
   function getApiKey(callback) {
     window.DualSubsStorage.get(API_KEY_STORAGE_KEY, (key) => {
       if (key) { callback(key); return; }
-      const entered = window.prompt(
-        'Enter your free OpenSubtitles API key (opensubtitles.com → Consumers → API):'
-      );
-      if (!entered) { callback(null); return; }
-      window.DualSubsStorage.set(API_KEY_STORAGE_KEY, entered);
-      callback(entered);
+      showApiKeyModal((entered) => {
+        if (!entered) { callback(null); return; }
+        window.DualSubsStorage.set(API_KEY_STORAGE_KEY, entered);
+        callback(entered);
+      });
     });
   }
 
