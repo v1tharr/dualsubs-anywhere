@@ -1271,9 +1271,12 @@
         handleZip(file);
       } else {
         const reader = new FileReader();
-        reader.onload = () => applyCues(activeSlot, reader.result, file.name);
+        reader.onload = () => {
+          const text = window.DualSubs.decodeSubtitleBytes(new Uint8Array(reader.result));
+          applyCues(slot, text, file.name);
+        };
         reader.onerror = () => showToast(t('fileReadError', file.name), true);
-        reader.readAsText(file, 'utf-8');
+        reader.readAsArrayBuffer(file);
       }
     };
     input.click();

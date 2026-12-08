@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Dual Subs Anywhere
 // @namespace    https://github.com/v1tharr/dualsubs-anywhere
-// @version      1.0.0
+// @version      1.0.1
 // @description  Overlay two subtitle tracks (e.g. English + Russian) on top of any HTML5 video, on any site
 // @author       v1tharr
 // @match        *://*/*
@@ -1529,9 +1529,12 @@ if (typeof module !== 'undefined' && module.exports) {
         handleZip(file);
       } else {
         const reader = new FileReader();
-        reader.onload = () => applyCues(activeSlot, reader.result, file.name);
+        reader.onload = () => {
+          const text = window.DualSubs.decodeSubtitleBytes(new Uint8Array(reader.result));
+          applyCues(slot, text, file.name);
+        };
         reader.onerror = () => showToast(t('fileReadError', file.name), true);
-        reader.readAsText(file, 'utf-8');
+        reader.readAsArrayBuffer(file);
       }
     };
     input.click();
