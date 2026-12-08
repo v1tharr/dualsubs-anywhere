@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Dual Subs Anywhere
 // @namespace    https://github.com/v1tharr/dualsubs-anywhere
-// @version      1.1.1
+// @version      1.1.2
 // @description  Overlay two subtitle tracks (e.g. English + Russian) on top of any HTML5 video, on any site
 // @author       v1tharr
 // @match        *://*/*
@@ -383,7 +383,7 @@ if (typeof module !== 'undefined' && module.exports) {
 
   // ---------- inline SVG icons ----------
   const ICONS = {
-    cc: '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" aria-hidden="true"><rect x="2" y="7" width="13" height="3.5" rx="1.75" fill="#38BDF8"/><rect x="9" y="13.5" width="13" height="3.5" rx="1.75" fill="currentColor"/></svg>',
+    cc: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" aria-hidden="true"><rect x="2.5" y="4.5" width="19" height="15" rx="3" stroke="currentColor" stroke-width="1.75" opacity="0.85"/><rect x="6" y="9" width="10" height="2.4" rx="1.2" fill="#38BDF8"/><rect x="8" y="13" width="10" height="2.4" rx="1.2" fill="currentColor"/></svg>',
     folder: '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>',
     clock: '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
     sliders: '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M4 17h16"/><circle cx="9" cy="7" r="2.2" fill="currentColor"/><circle cx="15" cy="17" r="2.2" fill="currentColor"/></svg>',
@@ -398,7 +398,11 @@ if (typeof module !== 'undefined' && module.exports) {
     plus: '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>',
     grip: '<svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><circle cx="9" cy="6" r="1.6"/><circle cx="15" cy="6" r="1.6"/><circle cx="9" cy="12" r="1.6"/><circle cx="15" cy="12" r="1.6"/><circle cx="9" cy="18" r="1.6"/><circle cx="15" cy="18" r="1.6"/></svg>',
     external: '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 5h5v5"/><path d="M10 14 19 5"/><path d="M19 14v5H5V5h5"/></svg>',
-    globe: '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3a14 14 0 0 1 0 18"/><path d="M12 3a14 14 0 0 0 0 18"/></svg>'
+    globe: '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3a14 14 0 0 1 0 18"/><path d="M12 3a14 14 0 0 0 0 18"/></svg>',
+    eyeOff: '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3l18 18"/><path d="M10.6 10.6a2 2 0 0 0 2.8 2.8"/><path d="M9.9 5.1A10.4 10.4 0 0 1 12 5c6 0 10 7 10 7a16.8 16.8 0 0 1-3.2 4.1"/><path d="M6.6 6.6C4.1 8.3 2 12 2 12s4 7 10 7a10.4 10.4 0 0 0 4.3-.9"/></svg>',
+    ban: '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M5.6 5.6l12.8 12.8"/></svg>',
+    list: '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 6h13M8 12h13M8 18h13"/><circle cx="3.5" cy="6" r="1" fill="currentColor"/><circle cx="3.5" cy="12" r="1" fill="currentColor"/><circle cx="3.5" cy="18" r="1" fill="currentColor"/></svg>',
+    key: '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="7.5" cy="15.5" r="4.5"/><path d="m21 2-9.6 9.6"/><path d="m15.5 7.5 3 3L22 7l-3-3"/></svg>'
   };
 
   const I18N = {
@@ -812,6 +816,20 @@ if (typeof module !== 'undefined' && module.exports) {
       .ds-btn-group {
         display: flex;
         gap: 6px;
+      }
+      .ds-btn-grid {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 6px;
+      }
+      .ds-btn-grid .ds-action-btn {
+        min-width: 0;
+        padding: 0 8px;
+        font-size: 11px;
+      }
+      .ds-btn-grid .ds-action-btn > span:last-child {
+        overflow: hidden;
+        text-overflow: ellipsis;
       }
       .ds-action-btn {
         flex: 1;
@@ -1811,7 +1829,8 @@ if (typeof module !== 'undefined' && module.exports) {
     const changeKey = document.createElement('button');
     changeKey.type = 'button';
     changeKey.className = 'ds-action-btn';
-    changeKey.textContent = t('changeApiKey');
+    changeKey.appendChild(createIcon('key'));
+    changeKey.appendChild(document.createTextNode(t('changeApiKey')));
     changeKey.onclick = () => {
       const query = queryInput.value;
       const lang = langSelect.value === '__other__' ? otherInput.value : langSelect.value;
@@ -2540,27 +2559,33 @@ if (typeof module !== 'undefined' && module.exports) {
 
     const siteCard = document.createElement('div');
     siteCard.className = 'ds-card';
+    const siteGrid = document.createElement('div');
+    siteGrid.className = 'ds-btn-grid';
     const siteActions = [
-      ['hideVideo', () => {
+      ['hideVideo', 'eyeOff', false, () => {
         if (!currentVideo) return;
         ignoredVideos.set(currentVideo, videoSource(currentVideo));
         showToast(t('hideVideoHint'), false);
         removeOverlay();
         scan(true);
       }],
-      ['restoreVideos', restoreVideos],
-      ['disableSite', disableSite],
-      ['excludedSites', showExcludedSites]
+      ['restoreVideos', 'reset', false, restoreVideos],
+      ['disableSite', 'ban', true, disableSite],
+      ['excludedSites', 'list', false, showExcludedSites]
     ];
     const siteLabels = [];
-    for (const [key, action] of siteActions) {
+    for (const [key, iconName, isDanger, action] of siteActions) {
       const button = document.createElement('button');
       button.type = 'button';
-      button.className = 'ds-action-btn';
+      button.className = 'ds-action-btn' + (isDanger ? ' ds-danger' : '');
+      button.appendChild(createIcon(iconName));
+      const labelSpan = document.createElement('span');
+      button.appendChild(labelSpan);
       button.onclick = action;
-      siteLabels.push([button, key]);
-      siteCard.appendChild(button);
+      siteLabels.push([button, labelSpan, key]);
+      siteGrid.appendChild(button);
     }
+    siteCard.appendChild(siteGrid);
     tabPanes.appearance.appendChild(siteCard);
 
     refreshLanguage = () => {
@@ -2584,7 +2609,11 @@ if (typeof module !== 'undefined' && module.exports) {
       bottomToggle.labelSpan.textContent = t('trackBottom');
       dragHint.textContent = t('dragHint');
       resetPosLabel.textContent = t('resetPos');
-      siteLabels.forEach(([button, key]) => { button.textContent = t(key); });
+      siteLabels.forEach(([button, labelSpan, key]) => {
+        const text = t(key);
+        labelSpan.textContent = text;
+        button.title = text;
+      });
       if (topTrack) {
         const h = topTrack.querySelector('.ds-drag-handle');
         if (h) h.title = t('dragHandleTitle', 'TOP');
