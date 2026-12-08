@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Dual Subs Anywhere
 // @namespace    https://github.com/v1tharr/dualsubs-anywhere
-// @version      1.1.2
+// @version      1.1.3
 // @description  Overlay two subtitle tracks (e.g. English + Russian) on top of any HTML5 video, on any site
 // @author       v1tharr
 // @match        *://*/*
@@ -408,11 +408,15 @@ if (typeof module !== 'undefined' && module.exports) {
   const I18N = {
     ru: {
       hideVideo: 'Скрыть для этого видео',
+      hideVideoShort: 'Скрыть видео',
       hideVideoHint: 'Вернуть кнопку можно через Tampermonkey → Показать пропущенные видео. При смене источника видео скрытие сбрасывается.',
       restoreVideos: 'Показать пропущенные видео',
+      restoreVideosShort: 'Вернуть видео',
       disableSite: 'Отключить на этом сайте',
+      disableSiteShort: 'Выкл. на сайте',
       disableSiteConfirm: 'Отключить DualSubs на этом сайте? Включить обратно можно через меню Tampermonkey / Violentmonkey → Enable on … или «Исключённые сайты». Страница перезагрузится.',
       excludedSites: 'Исключённые сайты',
+      excludedSitesShort: 'Исключения',
       noExcludedSites: 'Нет отключённых сайтов.',
       enableSite: 'Включить',
       exclusionsHint: 'Изменения применятся после обновления открытых страниц этих сайтов.',
@@ -473,11 +477,15 @@ if (typeof module !== 'undefined' && module.exports) {
     },
     en: {
       hideVideo: 'Hide for this video',
+      hideVideoShort: 'Hide video',
       hideVideoHint: 'Restore via Tampermonkey → Show skipped videos. Hiding resets when the video source changes.',
       restoreVideos: 'Show skipped videos',
+      restoreVideosShort: 'Restore',
       disableSite: 'Disable on this site',
+      disableSiteShort: 'Disable site',
       disableSiteConfirm: 'Disable DualSubs on this site? Enable it again via Tampermonkey / Violentmonkey → Enable on … or Excluded sites. The page will reload.',
       excludedSites: 'Excluded sites',
+      excludedSitesShort: 'Excluded',
       noExcludedSites: 'No disabled sites.',
       enableSite: 'Enable',
       exclusionsHint: 'Reload open pages on these sites to apply changes.',
@@ -2293,6 +2301,9 @@ if (typeof module !== 'undefined' && module.exports) {
     tabPanes.sources.appendChild(topSource.card);
     tabPanes.sources.appendChild(bottomSource.card);
 
+    const sourcesFooter = document.createElement('div');
+    sourcesFooter.className = 'ds-btn-group';
+
     const clearBtn = document.createElement('button');
     clearBtn.type = 'button';
     clearBtn.className = 'ds-action-btn ds-danger';
@@ -2308,7 +2319,25 @@ if (typeof module !== 'undefined' && module.exports) {
       refreshStatus();
       refreshOffsets();
     };
-    tabPanes.sources.appendChild(clearBtn);
+    sourcesFooter.appendChild(clearBtn);
+
+    let apiKeyBtn = null;
+    if (window.DualSubsAPI) {
+      apiKeyBtn = document.createElement('button');
+      apiKeyBtn.type = 'button';
+      apiKeyBtn.className = 'ds-action-btn';
+      apiKeyBtn.style.flex = '0 0 auto';
+      apiKeyBtn.appendChild(createIcon('key'));
+      apiKeyBtn.appendChild(document.createTextNode('API'));
+      apiKeyBtn.onclick = () => {
+        showApiKeyModal((entered) => {
+          if (entered) window.DualSubsStorage.set(API_KEY_STORAGE_KEY, entered);
+        }, GM_getValue(API_KEY_STORAGE_KEY, ''));
+      };
+      sourcesFooter.appendChild(apiKeyBtn);
+    }
+
+    tabPanes.sources.appendChild(sourcesFooter);
 
     refreshStatus = () => {
       const updateSlotStatus = (ui, fileName) => {
@@ -2562,19 +2591,19 @@ if (typeof module !== 'undefined' && module.exports) {
     const siteGrid = document.createElement('div');
     siteGrid.className = 'ds-btn-grid';
     const siteActions = [
-      ['hideVideo', 'eyeOff', false, () => {
+      ['hideVideoShort', 'hideVideo', 'eyeOff', false, () => {
         if (!currentVideo) return;
         ignoredVideos.set(currentVideo, videoSource(currentVideo));
         showToast(t('hideVideoHint'), false);
         removeOverlay();
         scan(true);
       }],
-      ['restoreVideos', 'reset', false, restoreVideos],
-      ['disableSite', 'ban', true, disableSite],
-      ['excludedSites', 'list', false, showExcludedSites]
+      ['restoreVideosShort', 'restoreVideos', 'reset', false, restoreVideos],
+      ['disableSiteShort', 'disableSite', 'ban', true, disableSite],
+      ['excludedSitesShort', 'excludedSites', 'list', false, showExcludedSites]
     ];
     const siteLabels = [];
-    for (const [key, iconName, isDanger, action] of siteActions) {
+    for (const [shortKey, fullKey, iconName, isDanger, action] of siteActions) {
       const button = document.createElement('button');
       button.type = 'button';
       button.className = 'ds-action-btn' + (isDanger ? ' ds-danger' : '');
@@ -2582,7 +2611,7 @@ if (typeof module !== 'undefined' && module.exports) {
       const labelSpan = document.createElement('span');
       button.appendChild(labelSpan);
       button.onclick = action;
-      siteLabels.push([button, labelSpan, key]);
+      siteLabels.push([button, labelSpan, shortKey, fullKey]);
       siteGrid.appendChild(button);
     }
     siteCard.appendChild(siteGrid);
@@ -2598,6 +2627,7 @@ if (typeof module !== 'undefined' && module.exports) {
       }
       searchBtnLabels.forEach(el => { el.textContent = t('autoFind'); });
       clearLabel.textContent = t('clearSubs');
+      if (apiKeyBtn) apiKeyBtn.title = t('changeApiKey');
       refreshStatus();
       offsetUnits.forEach(el => { el.textContent = t('offsetUnit'); });
       offsetResetBtns.forEach(el => { el.title = t('resetOffset'); });
@@ -2609,10 +2639,9 @@ if (typeof module !== 'undefined' && module.exports) {
       bottomToggle.labelSpan.textContent = t('trackBottom');
       dragHint.textContent = t('dragHint');
       resetPosLabel.textContent = t('resetPos');
-      siteLabels.forEach(([button, labelSpan, key]) => {
-        const text = t(key);
-        labelSpan.textContent = text;
-        button.title = text;
+      siteLabels.forEach(([button, labelSpan, shortKey, fullKey]) => {
+        labelSpan.textContent = t(shortKey);
+        button.title = t(fullKey);
       });
       if (topTrack) {
         const h = topTrack.querySelector('.ds-drag-handle');
