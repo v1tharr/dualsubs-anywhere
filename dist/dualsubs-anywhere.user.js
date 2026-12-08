@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Dual Subs Anywhere
 // @namespace    https://github.com/v1tharr/dualsubs-anywhere
-// @version      1.1.6
+// @version      1.2.0
 // @description  Overlay two subtitle tracks (e.g. English + Russian) on top of any HTML5 video, on any site
 // @author       v1tharr
 // @match        *://*/*
@@ -562,6 +562,8 @@ if (typeof module !== 'undefined' && module.exports) {
       notLoaded: 'Не загружено',
       resetOffset: 'Сбросить смещение в 0.0s',
       offsetUnit: 'с',
+      timingKeysHint: (minus, plus) => `${minus}: −0.1 с · ${plus}: +0.1 с`,
+      timingAdjusted: (slot, value) => `${slot}: смещение ${value} с`,
       fontSize: 'Размер шрифта',
       fontMinus: 'Уменьшить шрифт',
       fontPlus: 'Увеличить шрифт',
@@ -654,6 +656,8 @@ if (typeof module !== 'undefined' && module.exports) {
       notLoaded: 'Not loaded',
       resetOffset: 'Reset offset to 0.0s',
       offsetUnit: 's',
+      timingKeysHint: (minus, plus) => `${minus}: −0.1 s · ${plus}: +0.1 s`,
+      timingAdjusted: (slot, value) => `${slot}: offset ${value} s`,
       fontSize: 'Font size',
       fontMinus: 'Decrease font size',
       fontPlus: 'Increase font size',
@@ -1681,6 +1685,7 @@ if (typeof module !== 'undefined' && module.exports) {
     toast.textContent = message;
     (getFullscreenElement() || document.body).appendChild(toast);
     setTimeout(() => toast.remove(), 4000);
+    return toast;
   }
 
   // ---------- modal helper ----------
@@ -2596,6 +2601,8 @@ if (typeof module !== 'undefined' && module.exports) {
     const offsetRefreshers = [];
     const offsetUnits = [];
     const offsetResetBtns = [];
+    const offsetAdjusters = {};
+    const offsetShortcutHints = [];
     const createOffsetCard = (badgeText, get, set) => {
       const card = document.createElement('div');
       card.className = 'ds-card';
@@ -2644,6 +2651,10 @@ if (typeof module !== 'undefined' && module.exports) {
         updateSubs();
         save();
       };
+      offsetAdjusters[badgeText] = delta => {
+        applyVal(get() + delta);
+        return get();
+      };
 
       resetBtn.onclick = () => applyVal(0);
 
@@ -2684,6 +2695,11 @@ if (typeof module !== 'undefined' && module.exports) {
       stepper.appendChild(mkStepBtn('+0.5', 0.5));
 
       card.appendChild(stepper);
+      const shortcutHint = document.createElement('div');
+      shortcutHint.className = 'ds-hint';
+      const keys = badgeText === 'TOP' ? ['Alt+[', 'Alt+]'] : ['Alt+;', "Alt+'"];
+      offsetShortcutHints.push([shortcutHint, ...keys]);
+      card.appendChild(shortcutHint);
       offsetRefreshers.push(syncUI);
       syncUI();
       return card;
@@ -2873,6 +2889,9 @@ if (typeof module !== 'undefined' && module.exports) {
       refreshStatus();
       offsetUnits.forEach(el => { el.textContent = t('offsetUnit'); });
       offsetResetBtns.forEach(el => { el.title = t('resetOffset'); });
+      offsetShortcutHints.forEach(([el, minus, plus]) => {
+        el.textContent = t('timingKeysHint', minus, plus);
+      });
       fontLabelText.textContent = t('fontSize');
       fMinus.title = t('fontMinus');
       fPlus.title = t('fontPlus');
@@ -2920,8 +2939,28 @@ if (typeof module !== 'undefined' && module.exports) {
     });
 
     if (onSubtitleKeydown) document.removeEventListener('keydown', onSubtitleKeydown);
+    const timingShortcuts = {
+      BracketLeft: ['TOP', -0.1],
+      BracketRight: ['TOP', 0.1],
+      Semicolon: ['BOTTOM', -0.1],
+      Quote: ['BOTTOM', 0.1]
+    };
     onSubtitleKeydown = (e) => {
-      if (e.altKey && e.key.toLowerCase() === 's') {
+      const target = e.composedPath()[0];
+      if (e.defaultPrevented || e.isComposing || target?.isContentEditable ||
+          target?.closest?.('input, textarea, select, [role="textbox"]')) return;
+      const shortcut = e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && timingShortcuts[e.code];
+      if (shortcut && activeModalCount === 0) {
+        e.preventDefault();
+        e.stopPropagation();
+        const [slot, delta] = shortcut;
+        const value = offsetAdjusters[slot](delta);
+        document.querySelector('.ds-timing-toast')?.remove();
+        const toast = showToast(t('timingAdjusted', slot, (value > 0 ? '+' : '') + value.toFixed(1)), false);
+        toast.classList.add('ds-timing-toast');
+      } else if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey &&
+                 (e.code === 'KeyS' || e.key.toLowerCase() === 's') && activeModalCount === 0) {
+        e.preventDefault();
         masterCheckbox.checked = !masterCheckbox.checked;
         toggleSubtitles(masterCheckbox.checked);
       } else if (e.key === 'Escape' && panelOpen && activeModalCount === 0) {
@@ -2995,6 +3034,7 @@ if (typeof module !== 'undefined' && module.exports) {
     if (currentVideo) currentVideo.removeEventListener('timeupdate', updateSubs);
     if (onSubtitleKeydown) document.removeEventListener('keydown', onSubtitleKeydown);
     clearTimeout(fadeTimer);
+    document.querySelector('.ds-timing-toast')?.remove();
     for (const element of [wrap, btnEl, panelEl]) {
       if (element) element.remove();
     }

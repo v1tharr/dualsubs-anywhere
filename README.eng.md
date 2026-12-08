@@ -16,7 +16,7 @@
 
 Load English and Russian subtitles, adjust their timing, and drag each track into place. Works with HTML5 players across different sites, including embedded iframe players and fullscreen playback. Video downloads are unnecessary.
 
-Current version — **1.1.5**. Install as a userscript through Tampermonkey or Violentmonkey.
+Current version — **1.2.0**. Install as a userscript through Tampermonkey or Violentmonkey.
 
 ## Install
 
@@ -41,6 +41,18 @@ Updates are automatic — the script checks the same link for a newer `@version`
 - **Player selection**: combines background-animation signals and prioritizes fullscreen video. To restore a skipped player, choose **Show skipped videos** in the Tampermonkey/Violentmonkey menu or the **Style** tab.
 - **Hide a video or disable a site**: the **Style** tab can hide the current video until its source changes or the page reloads, or disable the entire site. **Excluded sites** is available in the panel and the Tampermonkey/Violentmonkey menu. Enable sites there, then reload their open pages. The manager menu also retains `Disable on …` / `Enable on …`.
 - **Per-page persistence**: loaded tracks, timing, font size, and positions are saved for the address where the script started (`hostname + pathname + query`). When switching episodes without a full page load, reload the page to switch saved data.
+
+## Keyboard shortcuts
+
+| Shortcut | Action |
+| --- | --- |
+| `Alt+S` | Hide or restore the selected tracks |
+| `Alt+[` / `Alt+]` | Adjust TOP offset by −0.1 / +0.1 seconds |
+| `Alt+;` / `Alt+'` | Adjust BOTTOM offset by −0.1 / +0.1 seconds |
+
+A positive offset shows cues earlier, and a negative offset shows them later. Changes apply immediately and are saved for the page. Shortcut hints appear in the **Sync** tab, and a brief notification shows the track and its updated offset.
+
+Shortcuts use the physical positions of keys on an English layout and also work with a Russian layout. On macOS, use `Option` instead of `Alt`. For an embedded player, focus it first. Subtitle shortcuts pause while typing and while a modal is open.
 
 ## If CC gets in the way or is missing
 
