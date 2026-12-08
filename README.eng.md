@@ -6,7 +6,7 @@
 
 Overlay two subtitle tracks (e.g. English + Russian) on top of any HTML5 video, on any site — no downloading the video, no re-uploading subtitles every time.
 
-Status: **v1.0.0** — modern glassmorphism overlay HUD with free Drag-and-Drop positioning, control auto-fade, and RU/EN UI localization.
+Status: **v1.1.0** — overlay HUD with player selection, excluded-site management, and RU/EN UI localization.
 
 Ships as a single Tampermonkey/Violentmonkey userscript, built from a small set of source files (`src/`) so the logic stays testable and organized rather than living in one giant file. No third-party runtime dependencies — zip files are parsed and decompressed with a small built-in reader on top of the browser's native `DecompressionStream`.
 
@@ -27,8 +27,9 @@ Updates are automatic — the script checks the same link for a newer `@version`
 - **Appearance controls**: font size slider (`10–48px`) and independent visibility toggles for `TOP`, `BOTTOM`, and all subtitles (`Alt+S`)
 - **Auto-fade controls**: the `CC` button and HUD smoothly fade out after ~2.8s of mouse inactivity over the player and reappear on activity (kept visible while the menu, a modal, or dragging is active)
 - **Full fullscreen support**: subtitles, HUD, auto-search, and the styled OpenSubtitles API key modal all work inside fullscreen mode
-- **Auto-find subtitles via OpenSubtitles**: requires your own free API key (`opensubtitles.com → Consumers → API`), with a language picker
-- **Per-site disable toggle**: open the Tampermonkey or Violentmonkey menu and choose `Disable on …` under Dual Subs Anywhere (use `Enable on …` to turn it back on)
+- **Auto-find subtitles via OpenSubtitles**: requires your own free API key (`opensubtitles.com → Consumers → API`), with a language picker and an option to change the key in the search window.
+- **Player selection**: combines background-animation signals and prioritizes fullscreen video. To restore a skipped player, choose **Show skipped videos** in the Tampermonkey/Violentmonkey menu or the **Style** tab.
+- **Hide a video or disable a site**: the **Style** tab can hide the current video until its source changes or the page reloads, or disable the entire site. **Excluded sites** is available in the panel and the Tampermonkey/Violentmonkey menu. Enable sites there, then reload their open pages. The manager menu also retains `Disable on …` / `Enable on …`.
 - **Per-page persistence**: subtitles, offsets, font size, and positions persist per page (`URL + query`), so switching episodes won't carry over the wrong tracks
 
 ## Using subtitles from a .zip

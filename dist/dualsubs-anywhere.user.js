@@ -1,13 +1,14 @@
 // ==UserScript==
 // @name         Dual Subs Anywhere
 // @namespace    https://github.com/v1tharr/dualsubs-anywhere
-// @version      1.0.1
+// @version      1.1.0
 // @description  Overlay two subtitle tracks (e.g. English + Russian) on top of any HTML5 video, on any site
 // @author       v1tharr
 // @match        *://*/*
 // @grant        GM_getValue
 // @grant        GM_setValue
 // @grant        GM_deleteValue
+// @grant        GM_listValues
 // @grant        GM_registerMenuCommand
 // @grant        GM_xmlhttpRequest
 // @connect      api.opensubtitles.com
@@ -275,6 +276,10 @@ if (typeof module !== 'undefined' && module.exports) {
       if (e.data?.type === 'dualsubs:get-site' && e.source) {
         e.source.postMessage({ type: 'dualsubs:site' }, '*');
       }
+      if (e.data?.type === 'dualsubs:reload-site' &&
+          GM_getValue('dualsubs:disabled-site:' + location.hostname, false)) {
+        location.reload();
+      }
     });
   }
 
@@ -321,8 +326,6 @@ if (typeof module !== 'undefined' && module.exports) {
       location.reload();
     });
   }
-
-  if (disabled) return;
 
   if (!window.DualSubs) {
     console.error('[DualSubs] window.DualSubs is missing — srt-parser.js did not attach correctly. Aborting.');
@@ -400,6 +403,16 @@ if (typeof module !== 'undefined' && module.exports) {
 
   const I18N = {
     ru: {
+      hideVideo: 'Скрыть для этого видео',
+      hideVideoHint: 'Вернуть кнопку можно через Tampermonkey → Показать пропущенные видео. При смене источника видео скрытие сбрасывается.',
+      restoreVideos: 'Показать пропущенные видео',
+      disableSite: 'Отключить на этом сайте',
+      disableSiteConfirm: 'Отключить DualSubs на этом сайте? Включить обратно можно через меню Tampermonkey / Violentmonkey → Enable on … или «Исключённые сайты». Страница перезагрузится.',
+      excludedSites: 'Исключённые сайты',
+      noExcludedSites: 'Нет отключённых сайтов.',
+      enableSite: 'Включить',
+      exclusionsHint: 'Изменения применятся после обновления открытых страниц этих сайтов.',
+      changeApiKey: 'Изменить API-ключ',
       ccTitle: 'Dual Subtitles (Alt+S)',
       close: 'Закрыть',
       langTitle: 'Сменить язык интерфейса (RU / EN)',
@@ -455,6 +468,16 @@ if (typeof module !== 'undefined' && module.exports) {
       downloadFailed: (msg) => `Ошибка: ${msg}`
     },
     en: {
+      hideVideo: 'Hide for this video',
+      hideVideoHint: 'Restore via Tampermonkey → Show skipped videos. Hiding resets when the video source changes.',
+      restoreVideos: 'Show skipped videos',
+      disableSite: 'Disable on this site',
+      disableSiteConfirm: 'Disable DualSubs on this site? Enable it again via Tampermonkey / Violentmonkey → Enable on … or Excluded sites. The page will reload.',
+      excludedSites: 'Excluded sites',
+      noExcludedSites: 'No disabled sites.',
+      enableSite: 'Enable',
+      exclusionsHint: 'Reload open pages on these sites to apply changes.',
+      changeApiKey: 'Change API key',
       ccTitle: 'Dual Subtitles (Alt+S)',
       close: 'Close',
       langTitle: 'Switch interface language (RU / EN)',
@@ -1329,6 +1352,8 @@ if (typeof module !== 'undefined' && module.exports) {
   let activeModalCount = 0;
   let isDraggingSub = false;
   let fadeTimer = null;
+  const ignoredVideos = new WeakMap();
+  const allowedVideos = new WeakMap();
 
   let refreshStatus = () => {};
   let refreshOffsets = () => {};
@@ -1640,7 +1665,7 @@ if (typeof module !== 'undefined' && module.exports) {
     return cleanTitle(document.title);
   }
 
-  function showApiKeyModal(onComplete) {
+  function showApiKeyModal(onComplete, initialKey = '') {
     let resolved = false;
     const finish = (val) => {
       if (resolved) return;
@@ -1671,7 +1696,8 @@ if (typeof module !== 'undefined' && module.exports) {
     box.appendChild(link);
 
     const keyInput = document.createElement('input');
-    keyInput.type = 'text';
+    keyInput.type = 'password';
+    keyInput.value = initialKey;
     keyInput.className = 'ds-field';
     keyInput.placeholder = t('apiKeyPlaceholder');
     keyInput.autocomplete = 'off';
@@ -1753,6 +1779,7 @@ if (typeof module !== 'undefined' && module.exports) {
       if (!apiKey) return;
       const guessed = await getBestTitle();
       showSearchSetupModal(slot, guessed, (query, lang) => {
+        apiKey = GM_getValue(API_KEY_STORAGE_KEY, apiKey);
         showToast(t('searchingToast', query, lang), false);
         window.DualSubsAPI.search(apiKey, query, lang)
           .then(results => {
@@ -1770,8 +1797,8 @@ if (typeof module !== 'undefined' && module.exports) {
     });
   }
 
-  function showSearchSetupModal(slot, guessedTitle, onSearch) {
-    const defaultLang = slot === 'top' ? 'en' : 'ru';
+  function showSearchSetupModal(slot, guessedTitle, onSearch, selectedLang) {
+    const defaultLang = selectedLang || (slot === 'top' ? 'en' : 'ru');
     const { box, close } = createModal(t('searchModalTitle', slot.toUpperCase()), false);
 
     const queryInput = document.createElement('input');
@@ -1780,6 +1807,21 @@ if (typeof module !== 'undefined' && module.exports) {
     queryInput.value = guessedTitle;
     queryInput.placeholder = t('searchPlaceholder');
     box.appendChild(queryInput);
+
+    const changeKey = document.createElement('button');
+    changeKey.type = 'button';
+    changeKey.className = 'ds-action-btn';
+    changeKey.textContent = t('changeApiKey');
+    changeKey.onclick = () => {
+      const query = queryInput.value;
+      const lang = langSelect.value === '__other__' ? otherInput.value : langSelect.value;
+      close();
+      showApiKeyModal(entered => {
+        if (entered) window.DualSubsStorage.set(API_KEY_STORAGE_KEY, entered);
+        showSearchSetupModal(slot, query, onSearch, lang);
+      }, GM_getValue(API_KEY_STORAGE_KEY, ''));
+    };
+    box.appendChild(changeKey);
 
     const langSelect = document.createElement('select');
     langSelect.className = 'ds-field';
@@ -1793,6 +1835,8 @@ if (typeof module !== 'undefined' && module.exports) {
     const otherOpt = document.createElement('option');
     otherOpt.value = '__other__';
     otherOpt.textContent = t('langOther');
+    const customLanguage = !COMMON_LANGUAGES.some(([code]) => code === defaultLang);
+    otherOpt.selected = customLanguage;
     langSelect.appendChild(otherOpt);
     box.appendChild(langSelect);
 
@@ -1800,7 +1844,8 @@ if (typeof module !== 'undefined' && module.exports) {
     otherInput.type = 'text';
     otherInput.className = 'ds-field';
     otherInput.placeholder = t('langOtherPlaceholder');
-    otherInput.style.display = 'none';
+    otherInput.value = customLanguage ? defaultLang : '';
+    otherInput.style.display = customLanguage ? 'block' : 'none';
     box.appendChild(otherInput);
     langSelect.onchange = () => {
       otherInput.style.display = langSelect.value === '__other__' ? 'block' : 'none';
@@ -2000,6 +2045,65 @@ if (typeof module !== 'undefined' && module.exports) {
   }
 
   // ---------- HUD panel UI ----------
+  function showExcludedSites() {
+    const { box } = createModal(t('excludedSites'), false);
+    const hint = document.createElement('div');
+    hint.className = 'ds-hint';
+    hint.textContent = t('exclusionsHint');
+    box.appendChild(hint);
+    const list = document.createElement('div');
+    list.className = 'ds-modal-list';
+    box.appendChild(list);
+    const render = () => {
+      list.replaceChildren();
+      const prefix = 'dualsubs:disabled-site:';
+      const keys = GM_listValues().filter(key => key.startsWith(prefix) && GM_getValue(key, false)).sort();
+      if (!keys.length) {
+        list.textContent = t('noExcludedSites');
+      }
+      for (const key of keys) {
+        const row = document.createElement('div');
+        row.className = 'ds-card';
+        const name = document.createElement('div');
+        name.textContent = key.slice(prefix.length);
+        name.style.overflowWrap = 'anywhere';
+        const enable = document.createElement('button');
+        enable.type = 'button';
+        enable.className = 'ds-action-btn';
+        enable.textContent = t('enableSite');
+        enable.onclick = () => {
+          GM_deleteValue(key);
+          render();
+        };
+        row.append(name, enable);
+        list.appendChild(row);
+      }
+    };
+    render();
+  }
+
+  function restoreVideos() {
+    document.querySelectorAll('video').forEach(video => {
+      ignoredVideos.delete(video);
+      allowedVideos.set(video, videoSource(video));
+    });
+    document.querySelectorAll('iframe').forEach(frame => {
+      if (frame.contentWindow) frame.contentWindow.postMessage({ type: 'dualsubs:restore-videos' }, '*');
+    });
+    scan(true);
+  }
+
+  function disableSite() {
+    if (!window.confirm(t('disableSiteConfirm'))) return;
+    GM_setValue(disabledKey, true);
+    removeOverlay();
+    if (window.top === window) location.reload();
+    else {
+      window.top.postMessage({ type: 'dualsubs:reload-site' }, '*');
+      location.reload();
+    }
+  }
+
   function buildPanel() {
     injectStyles();
 
@@ -2434,6 +2538,31 @@ if (typeof module !== 'undefined' && module.exports) {
     posCard.appendChild(resetPosBtn);
     tabPanes.appearance.appendChild(posCard);
 
+    const siteCard = document.createElement('div');
+    siteCard.className = 'ds-card';
+    const siteActions = [
+      ['hideVideo', () => {
+        if (!currentVideo) return;
+        ignoredVideos.set(currentVideo, videoSource(currentVideo));
+        showToast(t('hideVideoHint'), false);
+        removeOverlay();
+        scan(true);
+      }],
+      ['restoreVideos', restoreVideos],
+      ['disableSite', disableSite],
+      ['excludedSites', showExcludedSites]
+    ];
+    const siteLabels = [];
+    for (const [key, action] of siteActions) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'ds-action-btn';
+      button.onclick = action;
+      siteLabels.push([button, key]);
+      siteCard.appendChild(button);
+    }
+    tabPanes.appearance.appendChild(siteCard);
+
     refreshLanguage = () => {
       btn.title = t('ccTitle');
       langText.textContent = uiLang.toUpperCase();
@@ -2455,6 +2584,7 @@ if (typeof module !== 'undefined' && module.exports) {
       bottomToggle.labelSpan.textContent = t('trackBottom');
       dragHint.textContent = t('dragHint');
       resetPosLabel.textContent = t('resetPos');
+      siteLabels.forEach(([button, key]) => { button.textContent = t(key); });
       if (topTrack) {
         const h = topTrack.querySelector('.ds-drag-handle');
         if (h) h.title = t('dragHandleTitle', 'TOP');
@@ -2560,15 +2690,24 @@ if (typeof module !== 'undefined' && module.exports) {
     .forEach(evt => document.addEventListener(evt, reparentForFullscreen));
 
   // ---------- video overlay ----------
+  function removeOverlay() {
+    if (currentVideo) currentVideo.removeEventListener('timeupdate', updateSubs);
+    if (onSubtitleKeydown) document.removeEventListener('keydown', onSubtitleKeydown);
+    clearTimeout(fadeTimer);
+    for (const element of [wrap, btnEl, panelEl]) {
+      if (element) element.remove();
+    }
+    currentVideo = null;
+    wrap = btnEl = panelEl = null;
+    topTrack = bottomTrack = topTextEl = bottomTextEl = null;
+    panelOpen = false;
+    uiHovered = false;
+  }
+
   function ensureOverlay(video) {
     if (currentVideo === video && wrap && document.body.contains(wrap)) return;
 
-    if (currentVideo && currentVideo !== video) {
-      currentVideo.removeEventListener('timeupdate', updateSubs);
-    }
-    if (wrap) wrap.remove();
-    if (btnEl) btnEl.remove();
-    if (panelEl) panelEl.remove();
+    removeOverlay();
 
     currentVideo = video;
     panelOpen = false;
@@ -2635,25 +2774,60 @@ if (typeof module !== 'undefined' && module.exports) {
     return style.visibility !== 'hidden' && style.display !== 'none' && parseFloat(style.opacity) > 0;
   }
 
+  function videoSource(video) {
+    return {
+      src: video.currentSrc,
+      attribute: video.getAttribute('src'),
+      sources: Array.from(video.querySelectorAll('source'), source => source.src).join('\n'),
+      object: video.srcObject
+    };
+  }
+
+  function matchesSource(saved, source) {
+    return saved && saved.src === source.src && saved.attribute === source.attribute &&
+      saved.sources === source.sources && saved.object === source.object;
+  }
+
+  function isBackgroundVideo(video) {
+    const silent = video.muted || video.volume === 0;
+    const short = Number.isFinite(video.duration) && video.duration > 0 && video.duration < 30;
+    const passive = getComputedStyle(video).pointerEvents === 'none';
+    return !video.controls && silent && video.loop && (short || passive);
+  }
+
   function pickMainVideo() {
-    let best = null, bestArea = 0;
+    let best = null, bestScore = 0;
+    const fullscreen = getFullscreenElement();
     document.querySelectorAll('video').forEach(v => {
+      const source = videoSource(v);
+      if (matchesSource(ignoredVideos.get(v), source)) return;
+      const inFullscreen = fullscreen && (fullscreen === v || fullscreen.contains(v));
+      if (!inFullscreen && !matchesSource(allowedVideos.get(v), source) && isBackgroundVideo(v)) return;
       const r = v.getBoundingClientRect();
       if (r.width < MIN_VIDEO_WIDTH || r.height < MIN_VIDEO_HEIGHT) return;
       if (r.bottom < 0 || r.right < 0 || r.top > window.innerHeight || r.left > window.innerWidth) return;
       if (!isActuallyVisible(v)) return;
-      const area = r.width * r.height;
-      if (area > bestArea) { bestArea = area; best = v; }
+      const score = r.width * r.height * (inFullscreen ? 1000 : 1);
+      if (score > bestScore) { bestScore = score; best = v; }
     });
     return best;
   }
 
   function scan(full) {
+    if (GM_getValue(disabledKey, false)) {
+      removeOverlay();
+      return;
+    }
     if (!full && currentVideo && currentVideo.isConnected) return;
     const video = pickMainVideo();
-    if (!video) return;
+    if (!video) {
+      removeOverlay();
+      return;
+    }
     if (video.readyState >= 1 || video.src || video.currentSrc) {
       ensureOverlay(video);
+    } else {
+      removeOverlay();
     }
   }
 
@@ -2665,6 +2839,17 @@ if (typeof module !== 'undefined' && module.exports) {
   }
 
   loadSaved(() => {
+    window.addEventListener('message', e => {
+      if (window.top !== window && e.source === window.parent && e.data?.type === 'dualsubs:restore-videos') {
+        restoreVideos();
+      }
+    });
+    if (window.top === window) {
+      GM_registerMenuCommand(t('excludedSites'), showExcludedSites);
+      GM_registerMenuCommand(t('restoreVideos'), restoreVideos);
+    }
+    document.addEventListener('loadedmetadata', () => scan(true), true);
+    document.addEventListener('fullscreenchange', () => scan(true));
     scan(true);
     new MutationObserver(scheduleScan).observe(document.documentElement, { childList: true, subtree: true });
     setInterval(() => scan(true), 3000);
