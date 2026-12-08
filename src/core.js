@@ -2243,8 +2243,8 @@
     fontSlider.oninput = () => {
       fontSize = clamp(parseInt(fontSlider.value, 10) || 20, 10, 48);
       refreshFontUI();
-      save();
     };
+    fontSlider.onchange = save;
     fMinus.onclick = () => { fontSize = clamp(fontSize - 2, 10, 48); refreshFontUI(); save(); };
     fPlus.onclick = () => { fontSize = clamp(fontSize + 2, 10, 48); refreshFontUI(); save(); };
 

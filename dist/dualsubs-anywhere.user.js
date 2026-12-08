@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Dual Subs Anywhere
 // @namespace    https://github.com/v1tharr/dualsubs-anywhere
-// @version      1.1.4
+// @version      1.1.5
 // @description  Overlay two subtitle tracks (e.g. English + Russian) on top of any HTML5 video, on any site
 // @author       v1tharr
 // @match        *://*/*
@@ -2502,8 +2502,8 @@ if (typeof module !== 'undefined' && module.exports) {
     fontSlider.oninput = () => {
       fontSize = clamp(parseInt(fontSlider.value, 10) || 20, 10, 48);
       refreshFontUI();
-      save();
     };
+    fontSlider.onchange = save;
     fMinus.onclick = () => { fontSize = clamp(fontSize - 2, 10, 48); refreshFontUI(); save(); };
     fPlus.onclick = () => { fontSize = clamp(fontSize + 2, 10, 48); refreshFontUI(); save(); };
 
