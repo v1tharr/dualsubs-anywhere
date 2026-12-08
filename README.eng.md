@@ -1,20 +1,29 @@
-# Dual Subs Anywhere
+<p align="center">
+  <img src="assets/logo.svg" width="88" height="88" alt="Dual Subs Anywhere logo">
+</p>
 
-[RUS](README.md) | **ENG**
+<h1 align="center">Dual Subs Anywhere</h1>
 
-[![CI](https://github.com/v1tharr/dualsubs-anywhere/actions/workflows/ci.yml/badge.svg)](https://github.com/v1tharr/dualsubs-anywhere/actions/workflows/ci.yml)
+<p align="center">
+  <a href="README.md">Русский</a> · <strong>English</strong>
+</p>
 
-Overlay two subtitle tracks (e.g. English + Russian) on top of any HTML5 video, on any site — no downloading the video, no re-uploading subtitles every time.
+<p align="center">Two subtitle tracks over HTML5 video.</p>
 
-Status: **v1.1.0** — overlay HUD with player selection, excluded-site management, and RU/EN UI localization.
+<p align="center">
+  <a href="https://github.com/v1tharr/dualsubs-anywhere/actions/workflows/ci.yml"><img src="https://github.com/v1tharr/dualsubs-anywhere/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+</p>
 
-Ships as a single Tampermonkey/Violentmonkey userscript, built from a small set of source files (`src/`) so the logic stays testable and organized rather than living in one giant file. No third-party runtime dependencies — zip files are parsed and decompressed with a small built-in reader on top of the browser's native `DecompressionStream`.
+Load English and Russian subtitles, adjust their timing, and drag each track into place. Works with HTML5 players across different sites, including embedded iframe players and fullscreen playback. Video downloads are unnecessary.
+
+Current version — **1.1.0**. Install as a userscript through Tampermonkey or Violentmonkey.
 
 ## Install
 
-1. Install [Tampermonkey](https://www.tampermonkey.net/) (or Violentmonkey/Greasemonkey — works in any browser with a userscript manager: Chrome, Firefox, Edge)
-2. Open **[this link](https://raw.githubusercontent.com/v1tharr/dualsubs-anywhere/main/dist/dualsubs-anywhere.user.js)** — Tampermonkey will offer to install it
-3. Reload the page you want to watch, open any `<video>`, click the **CC** button (left side of the player, mid-height) to load subtitles
+1. Install [Tampermonkey](https://www.tampermonkey.net/) or [Violentmonkey](https://violentmonkey.github.io/).
+2. Open **[Install Dual Subs Anywhere](https://raw.githubusercontent.com/v1tharr/dualsubs-anywhere/main/dist/dualsubs-anywhere.user.js)** and confirm installation in your userscript manager.
+3. Reload the page with your movie and move the cursor over the player. Click **CC** on the left side of the video.
+4. In the **Sources** tab, load an `.srt` / `.zip` for either track or choose **Auto-find**.
 
 Updates are automatic — the script checks the same link for a newer `@version` and Tampermonkey prompts to update.
 
@@ -22,6 +31,7 @@ Updates are automatic — the script checks the same link for a newer `@version`
 
 - **Compact glassmorphism HUD** with three tabs (**Sources**, **Sync**, **Style**) and an instant **RU / EN** UI language toggle right in the header
 - **Two independent subtitle tracks (`TOP` / `BOTTOM`)**: each has its own `.srt`/`.zip` loader, OpenSubtitles auto-search, and loaded file indicator
+- **UTF-8 and Windows-1251 decoding** for local `.srt` files, archived files, and downloaded subtitles
 - **Free Drag-and-Drop positioning**: drag each track anywhere inside the player using the hover drag-handle or **`Alt` + click** on the subtitle text. Coordinates are saved in percentages so they scale cleanly on resize/fullscreen, with one-click reset in the **Style** tab
 - **Fine-grained timing sync**: compact numeric steppers with `±0.1s` and `±0.5s` steps, direct numeric input, `↑`/`↓` arrow adjustments, and reset to `0.0s`
 - **Appearance controls**: font size slider (`10–48px`) and independent visibility toggles for `TOP`, `BOTTOM`, and all subtitles (`Alt+S`)
@@ -30,7 +40,17 @@ Updates are automatic — the script checks the same link for a newer `@version`
 - **Auto-find subtitles via OpenSubtitles**: requires your own free API key (`opensubtitles.com → Consumers → API`), with a language picker and an option to change the key in the search window.
 - **Player selection**: combines background-animation signals and prioritizes fullscreen video. To restore a skipped player, choose **Show skipped videos** in the Tampermonkey/Violentmonkey menu or the **Style** tab.
 - **Hide a video or disable a site**: the **Style** tab can hide the current video until its source changes or the page reloads, or disable the entire site. **Excluded sites** is available in the panel and the Tampermonkey/Violentmonkey menu. Enable sites there, then reload their open pages. The manager menu also retains `Disable on …` / `Enable on …`.
-- **Per-page persistence**: subtitles, offsets, font size, and positions persist per page (`URL + query`), so switching episodes won't carry over the wrong tracks
+- **Per-page persistence**: loaded tracks, timing, font size, and positions are saved for the address where the script started (`hostname + pathname + query`). When switching episodes without a full page load, reload the page to switch saved data.
+
+## If CC gets in the way or is missing
+
+In the **Style** tab:
+
+- **Hide for this video** removes the interface from the current clip. Hiding resets when its source changes or the page reloads.
+- **Disable on this site** saves an exception for the current hostname and reloads the page.
+- **Excluded sites** lists saved exceptions. Click **Enable** next to a site, then reload its tab.
+
+If `CC` is missing, open the Tampermonkey/Violentmonkey menu → **Dual Subs Anywhere → Show skipped videos**. This command also works for embedded players. The same menu contains **Excluded sites** and `Enable on …` to re-enable the current site. Command labels follow the selected interface language.
 
 ## Using subtitles from a .zip
 
@@ -40,8 +60,12 @@ If the exact release isn't obvious (no labels visible in the player), pick any c
 
 ## Dev
 
-```
+Source files in `src/` are concatenated into a single `dist/dualsubs-anywhere.user.js`. The script runs without third-party dependencies. ZIP files are decompressed by a small built-in reader using the browser's `DecompressionStream`.
+
+```sh
 npm install
-npm test      # unit tests for the SRT parser
+npm test      # parsing, encodings, SRT loading, and video selection
 npm run build # produces dist/dualsubs-anywhere.user.js
 ```
+
+After editing `src/` or `build.js`, rebuild the script and include the updated file from `dist/` in your commit. CI runs the tests and checks that the build matches the source.
