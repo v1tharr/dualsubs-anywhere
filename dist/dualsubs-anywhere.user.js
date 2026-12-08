@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Dual Subs Anywhere
 // @namespace    https://github.com/v1tharr/dualsubs-anywhere
-// @version      1.1.3
+// @version      1.1.4
 // @description  Overlay two subtitle tracks (e.g. English + Russian) on top of any HTML5 video, on any site
 // @author       v1tharr
 // @match        *://*/*
@@ -1370,6 +1370,9 @@ if (typeof module !== 'undefined' && module.exports) {
   };
 
   let wrap, topTrack, bottomTrack, topTextEl, bottomTextEl, currentVideo;
+  const videoResizeObserver = typeof ResizeObserver === 'function'
+    ? new ResizeObserver(positionElements)
+    : null;
   let btnEl, panelEl;
   let onSubtitleKeydown;
 
@@ -2749,6 +2752,7 @@ if (typeof module !== 'undefined' && module.exports) {
 
   // ---------- video overlay ----------
   function removeOverlay() {
+    if (videoResizeObserver) videoResizeObserver.disconnect();
     if (currentVideo) currentVideo.removeEventListener('timeupdate', updateSubs);
     if (onSubtitleKeydown) document.removeEventListener('keydown', onSubtitleKeydown);
     clearTimeout(fadeTimer);
@@ -2791,6 +2795,7 @@ if (typeof module !== 'undefined' && module.exports) {
 
     video.addEventListener('timeupdate', updateSubs);
     updateSubs();
+    if (videoResizeObserver) videoResizeObserver.observe(video, { box: 'border-box' });
 
     if (!window.__dualSubsGlobalListenersAttached) {
       window.__dualSubsGlobalListenersAttached = true;
@@ -2808,6 +2813,7 @@ if (typeof module !== 'undefined' && module.exports) {
       window.addEventListener('blur', () => {
         if (wrap) wrap.classList.remove('ds-alt-held');
       });
+      // Layout shifts can move the player without changing its size.
       setInterval(positionElements, 500);
     }
   }

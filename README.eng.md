@@ -16,7 +16,7 @@
 
 Load English and Russian subtitles, adjust their timing, and drag each track into place. Works with HTML5 players across different sites, including embedded iframe players and fullscreen playback. Video downloads are unnecessary.
 
-Current version — **1.1.1**. Install as a userscript through Tampermonkey or Violentmonkey.
+Current version — **1.1.4**. Install as a userscript through Tampermonkey or Violentmonkey.
 
 ## Install
 

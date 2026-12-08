@@ -1111,6 +1111,9 @@
   };
 
   let wrap, topTrack, bottomTrack, topTextEl, bottomTextEl, currentVideo;
+  const videoResizeObserver = typeof ResizeObserver === 'function'
+    ? new ResizeObserver(positionElements)
+    : null;
   let btnEl, panelEl;
   let onSubtitleKeydown;
 
@@ -2490,6 +2493,7 @@
 
   // ---------- video overlay ----------
   function removeOverlay() {
+    if (videoResizeObserver) videoResizeObserver.disconnect();
     if (currentVideo) currentVideo.removeEventListener('timeupdate', updateSubs);
     if (onSubtitleKeydown) document.removeEventListener('keydown', onSubtitleKeydown);
     clearTimeout(fadeTimer);
@@ -2532,6 +2536,7 @@
 
     video.addEventListener('timeupdate', updateSubs);
     updateSubs();
+    if (videoResizeObserver) videoResizeObserver.observe(video, { box: 'border-box' });
 
     if (!window.__dualSubsGlobalListenersAttached) {
       window.__dualSubsGlobalListenersAttached = true;
@@ -2549,6 +2554,7 @@
       window.addEventListener('blur', () => {
         if (wrap) wrap.classList.remove('ds-alt-held');
       });
+      // Layout shifts can move the player without changing its size.
       setInterval(positionElements, 500);
     }
   }
