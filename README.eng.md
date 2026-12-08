@@ -16,21 +16,22 @@
 
 Load English and Russian subtitles, adjust their timing, and drag each track into place. Works with HTML5 players across different sites, including embedded iframe players and fullscreen playback. Video downloads are unnecessary.
 
-Current version — **1.2.0**. Install as a userscript through Tampermonkey or Violentmonkey.
+Current version — **1.3.0**. Install as a userscript through Tampermonkey or Violentmonkey.
 
 ## Install
 
 1. Install [Tampermonkey](https://www.tampermonkey.net/) or [Violentmonkey](https://violentmonkey.github.io/).
 2. Open **[Install Dual Subs Anywhere](https://raw.githubusercontent.com/v1tharr/dualsubs-anywhere/main/dist/dualsubs-anywhere.user.js)** and confirm installation in your userscript manager.
 3. Reload the page with your movie and move the cursor over the player. Click **CC** on the left side of the video.
-4. In the **Sources** tab, load an `.srt` / `.zip` for either track or choose **Auto-find**.
+4. In the **Sources** tab, click **SRT / VTT / ZIP** for either track and select a file, or choose **Auto-find**.
 
 Updates are automatic — the script checks the same link for a newer `@version` and Tampermonkey prompts to update.
 
 ## Features
 
 - **Compact glassmorphism HUD** with three tabs (**Sources**, **Sync**, **Style**) and an instant **RU / EN** UI language toggle right in the header
-- **Two independent subtitle tracks (`TOP` / `BOTTOM`)**: each has its own `.srt`/`.zip` loader, OpenSubtitles auto-search, and loaded file indicator
+- **Two independent subtitle tracks (`TOP` / `BOTTOM`)**: each has its own `.srt`, `.vtt`, or `.zip` loader, OpenSubtitles auto-search, and loaded file indicator
+- **Basic WebVTT support**: `.vtt` text and timing work with DualSubs font size, positioning, and synchronization. Metadata blocks and embedded VTT styles are skipped, and cue markup is converted to plain text.
 - **UTF-8 and Windows-1251 decoding** for local `.srt` files, archived files, and downloaded subtitles
 - **Free Drag-and-Drop positioning**: drag each track anywhere inside the player using the hover drag-handle or **`Alt` + click** on the subtitle text. Coordinates are saved in percentages so they scale cleanly on resize/fullscreen, with one-click reset in the **Style** tab
 - **Fine-grained timing sync**: compact numeric steppers with `±0.1s` and `±0.5s` steps, direct numeric input, `↑`/`↓` arrow adjustments, and reset to `0.0s`
@@ -66,7 +67,7 @@ If `CC` is missing, open the Tampermonkey/Violentmonkey menu → **Dual Subs Any
 
 ## Using subtitles from a .zip
 
-Subtitle sites often bundle many release variants (DVDRip/BluRay/HDTV/...) with different timing in one archive. In the **Sources** tab, click **`.srt / .zip`** for the target track and pick the `.zip` directly — a modal lists every `.srt` inside so you can choose without unzipping by hand.
+Subtitle sites often bundle many release variants (DVDRip/BluRay/HDTV/...) with different timing in one archive. In the **Sources** tab, click **SRT / VTT / ZIP** for the target track and pick the `.zip` directly — a modal lists `.srt` and `.vtt` files inside so you can choose without unzipping by hand.
 
 If the exact release isn't obvious (no labels visible in the player), pick any candidate and use the **Sync** tab (`±0.1s` / `±0.5s`) to nudge it into sync while watching.
 
@@ -76,7 +77,7 @@ Source files in `src/` are concatenated into a single `dist/dualsubs-anywhere.us
 
 ```sh
 npm install
-npm test      # parsing, encodings, SRT loading, and video selection
+npm test      # SRT/VTT, encodings, loading, video selection, API errors, and shortcuts
 npm run build # produces dist/dualsubs-anywhere.user.js
 ```
 

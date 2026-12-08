@@ -72,7 +72,7 @@
     console.error('[DualSubs] window.DualSubs is missing — srt-parser.js did not attach correctly. Aborting.');
     return;
   }
-  const { parseSRT, findCue } = window.DualSubs;
+  const { parseSubtitles, findCue } = window.DualSubs;
   console.log('[DualSubs] core.js starting, zip reader available:', typeof window.DualSubsZip !== 'undefined',
     '| DecompressionStream supported:', typeof DecompressionStream !== 'undefined');
   const STORAGE_KEY = 'dualsubs:' + location.hostname + location.pathname + location.search;
@@ -195,7 +195,7 @@
       zipOpenError: (msg) => `Не удалось открыть zip: ${msg}`,
       zipReadError: 'Не удалось прочитать zip-файл с диска.',
       zipPickerTitle: (slot) => `Выберите файл субтитров (${slot})`,
-      noSrtInZip: 'В этом архиве не найдено .srt файлов.',
+      noSubtitlesInZip: 'В этом архиве не найдено файлов .srt или .vtt.',
       noCuesPickAnother: 'В этом файле нет строк субтитров — выберите другой.',
       entryReadError: (msg) => `Не удалось прочитать файл: ${msg}`,
       apiKeyTitle: 'API-ключ OpenSubtitles',
@@ -289,7 +289,7 @@
       zipOpenError: (msg) => `Failed to open zip: ${msg}`,
       zipReadError: 'Failed to read the zip file from disk.',
       zipPickerTitle: (slot) => `Pick a subtitle file (${slot})`,
-      noSrtInZip: 'No .srt files found inside this zip.',
+      noSubtitlesInZip: 'No .srt or .vtt files found inside this zip.',
       noCuesPickAnother: 'No subtitle lines found in this file — pick another one.',
       entryReadError: (msg) => `Failed to read this file: ${msg}`,
       apiKeyTitle: 'OpenSubtitles API Key',
@@ -1362,12 +1362,12 @@
     return { overlay, box, close };
   }
 
-  // ---------- file loading (.srt or .zip) ----------
+  // ---------- file loading (.srt, .vtt or .zip) ----------
   function pickFile(slot) {
     activeSlot = slot;
     const input = document.createElement('input');
     input.type = 'file';
-    input.accept = '.srt,.zip';
+    input.accept = '.srt,.vtt,.zip';
     input.onchange = () => {
       const file = input.files[0];
       if (!file) return;
@@ -1387,7 +1387,7 @@
   }
 
   function applyCues(slot, text, fileName) {
-    const cues = parseSRT(text);
+    const cues = parseSubtitles(text, fileName);
     if (cues.length === 0) {
       showToast(t('noCuesError', fileName), true);
       return;
@@ -1407,7 +1407,7 @@
       try {
         const zipData = window.DualSubsZip.listEntries(reader.result);
         const entries = zipData.entries.filter(
-          e => !e.isDir && e.name.toLowerCase().endsWith('.srt')
+          e => !e.isDir && /\.(srt|vtt)$/i.test(e.name)
         );
         showZipPicker(zipData, entries);
       } catch (err) {
@@ -1430,7 +1430,7 @@
       status.textContent = errorMsg;
       status.classList.add('ds-error');
     } else if (entries.length === 0) {
-      status.textContent = t('noSrtInZip');
+      status.textContent = t('noSubtitlesInZip');
       status.classList.add('ds-error');
     }
 
@@ -1445,7 +1445,7 @@
         status.textContent = t('loading');
         try {
           const text = await withTimeout(window.DualSubsZip.readEntry(zipData, entry), 15000, 'Reading file');
-          const cues = parseSRT(text);
+          const cues = parseSubtitles(text, entry.name);
           if (cues.length === 0) {
             status.textContent = t('noCuesPickAnother');
             status.classList.add('ds-error');
@@ -1801,7 +1801,7 @@
         try {
           const { link, remaining, requests } = await window.DualSubsAPI.requestDownloadLink(currentKey, r.fileId);
           const text = await window.DualSubsAPI.fetchText(link);
-          const cues = parseSRT(text);
+          const cues = parseSubtitles(text);
           if (cues.length === 0) {
             status.textContent = t('noCuesResult');
             status.classList.add('ds-error');
@@ -2134,7 +2134,7 @@
       loadBtn.type = 'button';
       loadBtn.className = 'ds-action-btn';
       loadBtn.appendChild(createIcon('upload'));
-      loadBtn.appendChild(document.createTextNode('.srt / .zip'));
+      loadBtn.appendChild(document.createTextNode('SRT / VTT / ZIP'));
       loadBtn.onclick = () => pickFile(slot);
       btnGroup.appendChild(loadBtn);
 

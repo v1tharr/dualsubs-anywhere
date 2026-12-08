@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Dual Subs Anywhere
 // @namespace    https://github.com/v1tharr/dualsubs-anywhere
-// @version      1.2.0
+// @version      1.3.0
 // @description  Overlay two subtitle tracks (e.g. English + Russian) on top of any HTML5 video, on any site
 // @author       v1tharr
 // @match        *://*/*
@@ -70,6 +70,56 @@ function toSeconds(t) {
   return (+m[1]) * 3600 + (+m[2]) * 60 + (+m[3]) + (+m[4]) / 1000;
 }
 
+function parseVttTimestamp(value) {
+  const match = value.match(/^(?:(\d{2,}):)?([0-5]\d):([0-5]\d)\.(\d{3})$/);
+  if (!match) return null;
+  return Number(match[1] || 0) * 3600 + Number(match[2]) * 60 +
+    Number(match[3]) + Number(match[4]) / 1000;
+}
+
+function parseVTT(text) {
+  const blocks = text.replace(/^\uFEFF/, '')
+    .replace(/\r\n?/g, '\n')
+    .split(/\n(?:[ \t]*\n)+/);
+  const header = blocks.shift().split('\n')[0];
+  if (!/^WEBVTT(?:[ \t].*)?$/.test(header)) return [];
+
+  const entities = {
+    amp: '&', lt: '<', gt: '>', nbsp: '\u00A0',
+    lrm: '\u200E', rlm: '\u200F', quot: '"', apos: "'"
+  };
+  const cues = [];
+  for (const block of blocks) {
+    const lines = block.trim().split('\n');
+    if (/^(?:NOTE(?:[ \t]|$)|STYLE[ \t]*$|REGION[ \t]*$)/.test(lines[0])) continue;
+    const timingIndex = lines[0].includes('-->') ? 0 : 1;
+    const timing = lines[timingIndex]?.match(/^(\S+)[ \t]+-->[ \t]+(\S+)(?:[ \t]+.*)?$/);
+    if (!timing) continue;
+    const start = parseVttTimestamp(timing[1]);
+    const end = parseVttTimestamp(timing[2]);
+    if (start === null || end === null || end <= start) continue;
+
+    const cueText = lines.slice(timingIndex + 1).join('\n')
+      .replace(/<\/?[a-zA-Z][^>]*>|<(?:\d{2,}:)?\d{2}:\d{2}\.\d{3}>/g, '')
+      .replace(/&(amp|lt|gt|nbsp|lrm|rlm|quot|apos|#\d+|#x[0-9a-fA-F]+);/g, (_, entity) => {
+        if (entity[0] !== '#') return entities[entity];
+        const code = entity[1] === 'x' ? parseInt(entity.slice(2), 16) : Number(entity.slice(1));
+        if (code === 0 || code > 0x10FFFF || (code >= 0xD800 && code <= 0xDFFF)) return '\uFFFD';
+        return String.fromCodePoint(code);
+      })
+      .trim();
+    if (cueText) cues.push({ start, end, text: cueText });
+  }
+  return cues;
+}
+
+function parseSubtitles(text, fileName = '') {
+  if (/\.vtt$/i.test(fileName) || /^\uFEFF?WEBVTT(?:[ \t\r\n]|$)/.test(text)) {
+    return parseVTT(text);
+  }
+  return parseSRT(text);
+}
+
 function findCue(cues, time) {
   for (const c of cues) {
     if (time >= c.start && time <= c.end) return c.text;
@@ -95,12 +145,14 @@ function decodeSubtitleBytes(bytes) {
 if (typeof window !== 'undefined') {
   window.DualSubs = window.DualSubs || {};
   window.DualSubs.parseSRT = parseSRT;
+  window.DualSubs.parseVTT = parseVTT;
+  window.DualSubs.parseSubtitles = parseSubtitles;
   window.DualSubs.toSeconds = toSeconds;
   window.DualSubs.findCue = findCue;
   window.DualSubs.decodeSubtitleBytes = decodeSubtitleBytes;
 }
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { parseSRT, toSeconds, findCue, decodeSubtitleBytes };
+  module.exports = { parseSRT, parseVTT, parseSubtitles, toSeconds, findCue, decodeSubtitleBytes };
 }
 
 
@@ -461,7 +513,7 @@ if (typeof module !== 'undefined' && module.exports) {
     console.error('[DualSubs] window.DualSubs is missing — srt-parser.js did not attach correctly. Aborting.');
     return;
   }
-  const { parseSRT, findCue } = window.DualSubs;
+  const { parseSubtitles, findCue } = window.DualSubs;
   console.log('[DualSubs] core.js starting, zip reader available:', typeof window.DualSubsZip !== 'undefined',
     '| DecompressionStream supported:', typeof DecompressionStream !== 'undefined');
   const STORAGE_KEY = 'dualsubs:' + location.hostname + location.pathname + location.search;
@@ -584,7 +636,7 @@ if (typeof module !== 'undefined' && module.exports) {
       zipOpenError: (msg) => `Не удалось открыть zip: ${msg}`,
       zipReadError: 'Не удалось прочитать zip-файл с диска.',
       zipPickerTitle: (slot) => `Выберите файл субтитров (${slot})`,
-      noSrtInZip: 'В этом архиве не найдено .srt файлов.',
+      noSubtitlesInZip: 'В этом архиве не найдено файлов .srt или .vtt.',
       noCuesPickAnother: 'В этом файле нет строк субтитров — выберите другой.',
       entryReadError: (msg) => `Не удалось прочитать файл: ${msg}`,
       apiKeyTitle: 'API-ключ OpenSubtitles',
@@ -678,7 +730,7 @@ if (typeof module !== 'undefined' && module.exports) {
       zipOpenError: (msg) => `Failed to open zip: ${msg}`,
       zipReadError: 'Failed to read the zip file from disk.',
       zipPickerTitle: (slot) => `Pick a subtitle file (${slot})`,
-      noSrtInZip: 'No .srt files found inside this zip.',
+      noSubtitlesInZip: 'No .srt or .vtt files found inside this zip.',
       noCuesPickAnother: 'No subtitle lines found in this file — pick another one.',
       entryReadError: (msg) => `Failed to read this file: ${msg}`,
       apiKeyTitle: 'OpenSubtitles API Key',
@@ -1751,12 +1803,12 @@ if (typeof module !== 'undefined' && module.exports) {
     return { overlay, box, close };
   }
 
-  // ---------- file loading (.srt or .zip) ----------
+  // ---------- file loading (.srt, .vtt or .zip) ----------
   function pickFile(slot) {
     activeSlot = slot;
     const input = document.createElement('input');
     input.type = 'file';
-    input.accept = '.srt,.zip';
+    input.accept = '.srt,.vtt,.zip';
     input.onchange = () => {
       const file = input.files[0];
       if (!file) return;
@@ -1776,7 +1828,7 @@ if (typeof module !== 'undefined' && module.exports) {
   }
 
   function applyCues(slot, text, fileName) {
-    const cues = parseSRT(text);
+    const cues = parseSubtitles(text, fileName);
     if (cues.length === 0) {
       showToast(t('noCuesError', fileName), true);
       return;
@@ -1796,7 +1848,7 @@ if (typeof module !== 'undefined' && module.exports) {
       try {
         const zipData = window.DualSubsZip.listEntries(reader.result);
         const entries = zipData.entries.filter(
-          e => !e.isDir && e.name.toLowerCase().endsWith('.srt')
+          e => !e.isDir && /\.(srt|vtt)$/i.test(e.name)
         );
         showZipPicker(zipData, entries);
       } catch (err) {
@@ -1819,7 +1871,7 @@ if (typeof module !== 'undefined' && module.exports) {
       status.textContent = errorMsg;
       status.classList.add('ds-error');
     } else if (entries.length === 0) {
-      status.textContent = t('noSrtInZip');
+      status.textContent = t('noSubtitlesInZip');
       status.classList.add('ds-error');
     }
 
@@ -1834,7 +1886,7 @@ if (typeof module !== 'undefined' && module.exports) {
         status.textContent = t('loading');
         try {
           const text = await withTimeout(window.DualSubsZip.readEntry(zipData, entry), 15000, 'Reading file');
-          const cues = parseSRT(text);
+          const cues = parseSubtitles(text, entry.name);
           if (cues.length === 0) {
             status.textContent = t('noCuesPickAnother');
             status.classList.add('ds-error');
@@ -2190,7 +2242,7 @@ if (typeof module !== 'undefined' && module.exports) {
         try {
           const { link, remaining, requests } = await window.DualSubsAPI.requestDownloadLink(currentKey, r.fileId);
           const text = await window.DualSubsAPI.fetchText(link);
-          const cues = parseSRT(text);
+          const cues = parseSubtitles(text);
           if (cues.length === 0) {
             status.textContent = t('noCuesResult');
             status.classList.add('ds-error');
@@ -2523,7 +2575,7 @@ if (typeof module !== 'undefined' && module.exports) {
       loadBtn.type = 'button';
       loadBtn.className = 'ds-action-btn';
       loadBtn.appendChild(createIcon('upload'));
-      loadBtn.appendChild(document.createTextNode('.srt / .zip'));
+      loadBtn.appendChild(document.createTextNode('SRT / VTT / ZIP'));
       loadBtn.onclick = () => pickFile(slot);
       btnGroup.appendChild(loadBtn);
 
