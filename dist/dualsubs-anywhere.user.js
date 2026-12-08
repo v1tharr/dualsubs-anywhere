@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Dual Subs Anywhere
 // @namespace    https://github.com/v1tharr/dualsubs-anywhere
-// @version      1.1.5
+// @version      1.1.6
 // @description  Overlay two subtitle tracks (e.g. English + Russian) on top of any HTML5 video, on any site
 // @author       v1tharr
 // @match        *://*/*
@@ -192,21 +192,107 @@ if (typeof module !== 'undefined' && module.exports) {
 
   const API_BASE = 'https://api.opensubtitles.com/api/v1';
 
-  function gmRequest(details) {
+  class ApiError extends Error {
+    constructor(message, details = {}) {
+      super(message);
+      this.name = 'OpenSubtitlesApiError';
+      this.code = details.code || 'http_error';
+      this.stage = details.stage || 'search';
+      this.status = details.status ?? null;
+      this.serverMessage = details.serverMessage || null;
+      this.resetTime = details.resetTime || null;
+      this.remaining = typeof details.remaining === 'number' ? details.remaining : null;
+      this.retryAfter = details.retryAfter || null;
+    }
+  }
+
+  function readResponseText(res) {
+    if (typeof res?.responseText === 'string') return res.responseText;
+    // fetchText requests arraybuffer; decode error body so JSON details aren't lost
+    if (res?.response instanceof ArrayBuffer) {
+      return new TextDecoder('utf-8').decode(new Uint8Array(res.response));
+    }
+    return '';
+  }
+
+  function extractServerMessage(body) {
+    if (!body || typeof body !== 'object') return null;
+    if (typeof body.message === 'string' && body.message.trim()) return body.message.trim();
+    if (typeof body.error === 'string' && body.error.trim()) return body.error.trim();
+    if (Array.isArray(body.errors)) {
+      const joined = body.errors
+        .map(item => (typeof item === 'string' ? item : item?.message))
+        .filter(Boolean)
+        .join(', ');
+      if (joined) return joined;
+    }
+    return null;
+  }
+
+  function parseJsonSafely(text) {
+    if (!text) return null;
+    try {
+      return JSON.parse(text);
+    } catch {
+      return null;
+    }
+  }
+
+  function extractRetryAfter(headers) {
+    if (typeof headers !== 'string') return null;
+    const match = headers.match(/^retry-after:\s*([^\r\n]+)/im);
+    return match ? match[1].trim() : null;
+  }
+
+  function mapHttpStatus(status) {
+    if (status === 401) return 'invalid_key';
+    if (status === 403) return 'forbidden';
+    if (status === 406) return 'quota_exceeded';
+    if (status === 429) return 'rate_limit';
+    if (status === 404 || status === 410) return 'not_found';
+    if (status === 400 || status === 422) return 'bad_request';
+    if (status >= 500) return 'server_error';
+    return 'http_error';
+  }
+
+  function gmRequest(details, stage) {
     return new Promise((resolve, reject) => {
       GM_xmlhttpRequest({
         ...details,
         onload: (res) => {
           if (res.status >= 200 && res.status < 300) {
             resolve(res);
-          } else {
-            reject(new Error('HTTP ' + res.status + ' for ' + details.url));
+            return;
           }
+          const body = parseJsonSafely(readResponseText(res));
+          const serverMessage = extractServerMessage(body);
+          reject(new ApiError(serverMessage || ('HTTP ' + res.status), {
+            code: mapHttpStatus(res.status),
+            stage,
+            status: res.status,
+            serverMessage,
+            resetTime: body?.reset_time || body?.reset_time_utc || null,
+            remaining: typeof body?.remaining === 'number' ? body.remaining : null,
+            retryAfter: extractRetryAfter(res.responseHeaders)
+          }));
         },
-        onerror: () => reject(new Error('Network error for ' + details.url)),
-        ontimeout: () => reject(new Error('Request timed out for ' + details.url))
+        onerror: () => reject(new ApiError('Network error', { code: 'network', stage })),
+        ontimeout: () => reject(new ApiError('Request timed out', { code: 'timeout', stage }))
       });
     });
+  }
+
+  function parseApiJson(res, stage) {
+    const text = readResponseText(res);
+    const data = parseJsonSafely(text);
+    if (!data || typeof data !== 'object') {
+      throw new ApiError('Unexpected server response', {
+        code: 'invalid_response',
+        stage,
+        status: res?.status ?? null
+      });
+    }
+    return data;
   }
 
   // query: free-text title (from document.title, cleaned up by the caller)
@@ -218,9 +304,17 @@ if (typeof module !== 'undefined' && module.exports) {
       url: API_BASE + '/subtitles?' + params.toString(),
       headers: { 'Api-Key': apiKey },
       timeout: 15000
-    });
-    const data = JSON.parse(res.responseText);
-    return (data.data || []).map(item => ({
+    }, 'search');
+    const data = parseApiJson(res, 'search');
+    if (!Array.isArray(data.data)) {
+      throw new ApiError('Unexpected search response', {
+        code: 'invalid_response',
+        stage: 'search',
+        status: res.status,
+        serverMessage: extractServerMessage(data)
+      });
+    }
+    return data.data.map(item => ({
       fileId: item.attributes?.files?.[0]?.file_id,
       releaseName: item.attributes?.release || item.attributes?.feature_details?.title || 'Untitled',
       language: item.attributes?.language,
@@ -238,24 +332,60 @@ if (typeof module !== 'undefined' && module.exports) {
       },
       data: JSON.stringify({ file_id: fileId }),
       timeout: 15000
-    });
-    const data = JSON.parse(res.responseText);
-    if (!data.link) throw new Error('No download link in response');
-    console.log('[DualSubs] /download response:', data); // check real field names for quota here
-    return { link: data.link, remaining: data.remaining, requests: data.requests, resetTime: data.reset_time };
+    }, 'link');
+    const data = parseApiJson(res, 'link');
+    if (typeof data.link !== 'string' || !data.link) {
+      const remaining = typeof data.remaining === 'number' ? data.remaining : null;
+      const serverMessage = extractServerMessage(data);
+      throw new ApiError(serverMessage || 'No download link in response', {
+        code: remaining !== null && remaining <= 0 ? 'quota_exceeded' : 'invalid_response',
+        stage: 'link',
+        status: res.status,
+        serverMessage,
+        resetTime: data.reset_time || data.reset_time_utc || null,
+        remaining
+      });
+    }
+    return {
+      link: data.link,
+      remaining: data.remaining,
+      requests: data.requests,
+      resetTime: data.reset_time
+    };
   }
 
   async function fetchText(url) {
     // arraybuffer, not text — decodeSubtitleBytes handles non-UTF-8 files
-    const res = await gmRequest({ method: 'GET', url, responseType: 'arraybuffer', timeout: 20000 });
-    if (res.response instanceof ArrayBuffer && window.DualSubs && window.DualSubs.decodeSubtitleBytes) {
-      return window.DualSubs.decodeSubtitleBytes(new Uint8Array(res.response));
+    const res = await gmRequest({ method: 'GET', url, responseType: 'arraybuffer', timeout: 20000 }, 'download');
+    let text = '';
+    if (res.response instanceof ArrayBuffer) {
+      const bytes = new Uint8Array(res.response);
+      if (typeof window !== 'undefined' && window.DualSubs && window.DualSubs.decodeSubtitleBytes) {
+        text = window.DualSubs.decodeSubtitleBytes(bytes);
+      } else {
+        text = new TextDecoder('utf-8').decode(bytes);
+      }
+    } else if (typeof res.responseText === 'string') {
+      text = res.responseText;
     }
-    return res.responseText;
+    if (!text.trim()) {
+      throw new ApiError('Empty subtitle file', {
+        code: 'invalid_response',
+        stage: 'download',
+        status: res.status
+      });
+    }
+    return text;
   }
 
-  window.DualSubsAPI = { search, requestDownloadLink, fetchText };
+  if (typeof window !== 'undefined') {
+    window.DualSubsAPI = { search, requestDownloadLink, fetchText, ApiError };
+  }
+  if (typeof module !== 'undefined' && module.exports) {
+    module.exports = { search, requestDownloadLink, fetchText, ApiError };
+  }
 })();
+
 
 // Shared core: finds <video> elements, overlays two subtitle tracks with a
 // compact glassmorphism HUD, free Drag-and-Drop positioning, and auto-fade.
@@ -473,7 +603,30 @@ if (typeof module !== 'undefined' && module.exports) {
       downloadsCount: (n) => `${n} скачиваний`,
       noCuesResult: 'В этом результате нет читаемых субтитров — выберите другой.',
       downloadsLeft: (rem, req) => `Осталось скачиваний на OpenSubtitles сегодня: ${rem}${typeof req === 'number' ? ' / ' + req : ''}`,
-      downloadFailed: (msg) => `Ошибка: ${msg}`
+      downloadFailed: (msg) => `Ошибка: ${msg}`,
+      errInvalidKey: 'Неверный или устаревший API-ключ OpenSubtitles. Проверьте или обновите ключ.',
+      errForbiddenApi: 'Доступ к OpenSubtitles запрещён (403). Ключ мог быть отключён за неактивность — проверьте или смените ключ.',
+      errForbiddenDownload: 'Ссылка на скачивание отклонена сервером (403). Попробуйте выбрать файл заново.',
+      errQuotaReset: (reset) => `Исчерпан дневной лимит скачиваний OpenSubtitles. Сброс через: ${reset}.`,
+      errQuota: 'Исчерпан дневной лимит скачиваний OpenSubtitles. Подождите обновления лимита.',
+      errRateLimit: (retry) => `Слишком много запросов к OpenSubtitles.${retry ? ' Подождите ' + retry + 'с и повторите.' : ' Подождите пару секунд и повторите.'}`,
+      errNotFoundFile: 'Файл субтитров не найден на сервере. Попробуйте другой вариант.',
+      errNotFoundSearch: 'Сервис поиска OpenSubtitles не найден (404). Попробуйте позже.',
+      errBadRequest: 'Некорректный запрос к OpenSubtitles. Проверьте название или код языка.',
+      errServer: (status) => `Сервер OpenSubtitles временно недоступен (${status}). Повторите позже.`,
+      errNetwork: (stage) => `Сетевая ошибка при ${stage}. Проверьте соединение и повторите.`,
+      errTimeout: (stage) => `Превышено время ожидания при ${stage}. Повторите запрос.`,
+      errInvalidSearch: 'Сервер вернул неожиданный ответ при поиске. Повторите попытку.',
+      errInvalidLink: 'Сервер не вернул ссылку на скачивание. Попробуйте другой файл.',
+      errInvalidDownload: 'Скачанный файл субтитров пуст или повреждён. Выберите другой вариант.',
+      errGenericStatus: (stage, status) => `Не удалось ${stage} (HTTP ${status}). Повторите позже.`,
+      errGeneric: (stage) => `Не удалось ${stage}. Повторите попытку.`,
+      stageSearchPrep: 'поиске субтитров',
+      stageLinkPrep: 'получении ссылки',
+      stageDownloadPrep: 'скачивании файла',
+      stageSearchVerb: 'найти субтитры',
+      stageLinkVerb: 'получить ссылку на скачивание',
+      stageDownloadVerb: 'скачать файл субтитров'
     },
     en: {
       hideVideo: 'Hide for this video',
@@ -542,7 +695,30 @@ if (typeof module !== 'undefined' && module.exports) {
       downloadsCount: (n) => `${n} downloads`,
       noCuesResult: 'This result had no readable subtitle lines — pick another.',
       downloadsLeft: (rem, req) => `OpenSubtitles downloads left today: ${rem}${typeof req === 'number' ? ' / ' + req : ''}`,
-      downloadFailed: (msg) => `Failed: ${msg}`
+      downloadFailed: (msg) => `Failed: ${msg}`,
+      errInvalidKey: 'Invalid or expired OpenSubtitles API key. Please check or update your key.',
+      errForbiddenApi: 'OpenSubtitles access forbidden (403). Your key may have been deactivated — please check or update it.',
+      errForbiddenDownload: 'Download link was rejected by the server (403). Try selecting the subtitle again.',
+      errQuotaReset: (reset) => `Daily OpenSubtitles download limit reached. Resets in: ${reset}.`,
+      errQuota: 'Daily OpenSubtitles download limit reached. Please wait for the quota to reset.',
+      errRateLimit: (retry) => `Too many requests to OpenSubtitles.${retry ? ' Wait ' + retry + 's and try again.' : ' Wait a few seconds and try again.'}`,
+      errNotFoundFile: 'Subtitle file was not found on the server. Try another result.',
+      errNotFoundSearch: 'OpenSubtitles search endpoint not found (404). Please try again later.',
+      errBadRequest: 'Invalid OpenSubtitles request. Check the title or language code.',
+      errServer: (status) => `OpenSubtitles server is temporarily unavailable (${status}). Try again later.`,
+      errNetwork: (stage) => `Network error while ${stage}. Check your connection and try again.`,
+      errTimeout: (stage) => `Request timed out while ${stage}. Please try again.`,
+      errInvalidSearch: 'Server returned an unexpected response while searching. Please try again.',
+      errInvalidLink: 'Server did not return a download link. Try another result.',
+      errInvalidDownload: 'Downloaded subtitle file is empty or invalid. Pick another result.',
+      errGenericStatus: (stage, status) => `Could not ${stage} (HTTP ${status}). Please try again.`,
+      errGeneric: (stage) => `Could not ${stage}. Please try again.`,
+      stageSearchPrep: 'searching subtitles',
+      stageLinkPrep: 'requesting download link',
+      stageDownloadPrep: 'downloading subtitle file',
+      stageSearchVerb: 'search subtitles',
+      stageLinkVerb: 'get download link',
+      stageDownloadVerb: 'download subtitle file'
     }
   };
 
@@ -1799,6 +1975,37 @@ if (typeof module !== 'undefined' && module.exports) {
     ['zh-cn', 'Chinese (Simplified)'], ['ja', 'Japanese'], ['ko', 'Korean']
   ];
 
+  function formatOpenSubtitlesError(err) {
+    const code = err?.code;
+    const stage = err?.stage || 'search';
+    const prepKey = stage === 'link' ? 'stageLinkPrep' : stage === 'download' ? 'stageDownloadPrep' : 'stageSearchPrep';
+    const verbKey = stage === 'link' ? 'stageLinkVerb' : stage === 'download' ? 'stageDownloadVerb' : 'stageSearchVerb';
+
+    if (code === 'invalid_key') return { message: t('errInvalidKey'), canChangeKey: true };
+    if (code === 'forbidden') {
+      return stage === 'download'
+        ? { message: t('errForbiddenDownload'), canChangeKey: false }
+        : { message: t('errForbiddenApi'), canChangeKey: true };
+    }
+    if (code === 'quota_exceeded') {
+      return { message: err.resetTime ? t('errQuotaReset', err.resetTime) : t('errQuota'), canChangeKey: false };
+    }
+    if (code === 'rate_limit') return { message: t('errRateLimit', err.retryAfter), canChangeKey: false };
+    if (code === 'not_found') {
+      return { message: t(stage === 'search' ? 'errNotFoundSearch' : 'errNotFoundFile'), canChangeKey: false };
+    }
+    if (code === 'bad_request') return { message: t('errBadRequest'), canChangeKey: false };
+    if (code === 'server_error') return { message: t('errServer', err.status), canChangeKey: false };
+    if (code === 'network') return { message: t('errNetwork', t(prepKey)), canChangeKey: false };
+    if (code === 'timeout') return { message: t('errTimeout', t(prepKey)), canChangeKey: false };
+    if (code === 'invalid_response') {
+      const key = stage === 'link' ? 'errInvalidLink' : stage === 'download' ? 'errInvalidDownload' : 'errInvalidSearch';
+      return { message: t(key), canChangeKey: false };
+    }
+    if (err?.status) return { message: t('errGenericStatus', t(verbKey), err.status), canChangeKey: false };
+    return { message: t('errGeneric', t(verbKey)), canChangeKey: false };
+  }
+
   async function autoFindSubtitles(slot) {
     if (!window.DualSubsAPI) {
       showToast(t('autoFindUnavailable'), true);
@@ -1820,7 +2027,13 @@ if (typeof module !== 'undefined' && module.exports) {
           })
           .catch(err => {
             console.error('[DualSubs] OpenSubtitles search failed', err);
-            showToast(t('searchFailedToast', err.message), true);
+            const info = formatOpenSubtitlesError(err);
+            showToast(info.message, true);
+            if (info.canChangeKey) {
+              showApiKeyModal((entered) => {
+                if (entered) window.DualSubsStorage.set(API_KEY_STORAGE_KEY, entered);
+              }, GM_getValue(API_KEY_STORAGE_KEY, apiKey));
+            }
           });
       });
     });
@@ -1932,10 +2145,32 @@ if (typeof module !== 'undefined' && module.exports) {
 
   function showSearchResultsPicker(slot, apiKey, results) {
     const { box, close } = createModal(t('resultsTitle', slot.toUpperCase()), true);
+    let currentKey = apiKey;
 
     const status = document.createElement('div');
     status.className = 'ds-modal-status';
     box.appendChild(status);
+
+    const actions = document.createElement('div');
+    actions.className = 'ds-modal-actions';
+
+    const changeKeyBtn = document.createElement('button');
+    changeKeyBtn.type = 'button';
+    changeKeyBtn.className = 'ds-action-btn';
+    changeKeyBtn.style.flex = '0 0 auto';
+    changeKeyBtn.style.display = 'none';
+    changeKeyBtn.appendChild(createIcon('key'));
+    changeKeyBtn.appendChild(document.createTextNode(t('changeApiKey')));
+    changeKeyBtn.onclick = () => {
+      showApiKeyModal((entered) => {
+        if (!entered) return;
+        currentKey = entered;
+        window.DualSubsStorage.set(API_KEY_STORAGE_KEY, entered);
+        changeKeyBtn.style.display = 'none';
+        status.classList.remove('ds-error');
+        status.textContent = '';
+      }, GM_getValue(API_KEY_STORAGE_KEY, currentKey));
+    };
 
     const list = document.createElement('div');
     list.className = 'ds-modal-list';
@@ -1946,8 +2181,9 @@ if (typeof module !== 'undefined' && module.exports) {
       row.onclick = async () => {
         status.classList.remove('ds-error');
         status.textContent = t('downloading');
+        changeKeyBtn.style.display = 'none';
         try {
-          const { link, remaining, requests } = await window.DualSubsAPI.requestDownloadLink(apiKey, r.fileId);
+          const { link, remaining, requests } = await window.DualSubsAPI.requestDownloadLink(currentKey, r.fileId);
           const text = await window.DualSubsAPI.fetchText(link);
           const cues = parseSRT(text);
           if (cues.length === 0) {
@@ -1962,21 +2198,24 @@ if (typeof module !== 'undefined' && module.exports) {
           }
         } catch (err) {
           console.error('[DualSubs] OpenSubtitles download failed', err);
-          status.textContent = t('downloadFailed', err.message);
+          const info = formatOpenSubtitlesError(err);
+          status.textContent = info.message;
           status.classList.add('ds-error');
+          if (info.canChangeKey) {
+            changeKeyBtn.style.display = 'inline-flex';
+          }
         }
       };
       list.appendChild(row);
     });
     box.appendChild(list);
 
-    const actions = document.createElement('div');
-    actions.className = 'ds-modal-actions';
     const cancelBtn = document.createElement('button');
     cancelBtn.type = 'button';
     cancelBtn.className = 'ds-btn-ghost';
     cancelBtn.textContent = t('cancel');
     cancelBtn.onclick = close;
+    actions.appendChild(changeKeyBtn);
     actions.appendChild(cancelBtn);
     box.appendChild(actions);
   }

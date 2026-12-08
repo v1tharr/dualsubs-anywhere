@@ -214,7 +214,30 @@
       downloadsCount: (n) => `${n} скачиваний`,
       noCuesResult: 'В этом результате нет читаемых субтитров — выберите другой.',
       downloadsLeft: (rem, req) => `Осталось скачиваний на OpenSubtitles сегодня: ${rem}${typeof req === 'number' ? ' / ' + req : ''}`,
-      downloadFailed: (msg) => `Ошибка: ${msg}`
+      downloadFailed: (msg) => `Ошибка: ${msg}`,
+      errInvalidKey: 'Неверный или устаревший API-ключ OpenSubtitles. Проверьте или обновите ключ.',
+      errForbiddenApi: 'Доступ к OpenSubtitles запрещён (403). Ключ мог быть отключён за неактивность — проверьте или смените ключ.',
+      errForbiddenDownload: 'Ссылка на скачивание отклонена сервером (403). Попробуйте выбрать файл заново.',
+      errQuotaReset: (reset) => `Исчерпан дневной лимит скачиваний OpenSubtitles. Сброс через: ${reset}.`,
+      errQuota: 'Исчерпан дневной лимит скачиваний OpenSubtitles. Подождите обновления лимита.',
+      errRateLimit: (retry) => `Слишком много запросов к OpenSubtitles.${retry ? ' Подождите ' + retry + 'с и повторите.' : ' Подождите пару секунд и повторите.'}`,
+      errNotFoundFile: 'Файл субтитров не найден на сервере. Попробуйте другой вариант.',
+      errNotFoundSearch: 'Сервис поиска OpenSubtitles не найден (404). Попробуйте позже.',
+      errBadRequest: 'Некорректный запрос к OpenSubtitles. Проверьте название или код языка.',
+      errServer: (status) => `Сервер OpenSubtitles временно недоступен (${status}). Повторите позже.`,
+      errNetwork: (stage) => `Сетевая ошибка при ${stage}. Проверьте соединение и повторите.`,
+      errTimeout: (stage) => `Превышено время ожидания при ${stage}. Повторите запрос.`,
+      errInvalidSearch: 'Сервер вернул неожиданный ответ при поиске. Повторите попытку.',
+      errInvalidLink: 'Сервер не вернул ссылку на скачивание. Попробуйте другой файл.',
+      errInvalidDownload: 'Скачанный файл субтитров пуст или повреждён. Выберите другой вариант.',
+      errGenericStatus: (stage, status) => `Не удалось ${stage} (HTTP ${status}). Повторите позже.`,
+      errGeneric: (stage) => `Не удалось ${stage}. Повторите попытку.`,
+      stageSearchPrep: 'поиске субтитров',
+      stageLinkPrep: 'получении ссылки',
+      stageDownloadPrep: 'скачивании файла',
+      stageSearchVerb: 'найти субтитры',
+      stageLinkVerb: 'получить ссылку на скачивание',
+      stageDownloadVerb: 'скачать файл субтитров'
     },
     en: {
       hideVideo: 'Hide for this video',
@@ -283,7 +306,30 @@
       downloadsCount: (n) => `${n} downloads`,
       noCuesResult: 'This result had no readable subtitle lines — pick another.',
       downloadsLeft: (rem, req) => `OpenSubtitles downloads left today: ${rem}${typeof req === 'number' ? ' / ' + req : ''}`,
-      downloadFailed: (msg) => `Failed: ${msg}`
+      downloadFailed: (msg) => `Failed: ${msg}`,
+      errInvalidKey: 'Invalid or expired OpenSubtitles API key. Please check or update your key.',
+      errForbiddenApi: 'OpenSubtitles access forbidden (403). Your key may have been deactivated — please check or update it.',
+      errForbiddenDownload: 'Download link was rejected by the server (403). Try selecting the subtitle again.',
+      errQuotaReset: (reset) => `Daily OpenSubtitles download limit reached. Resets in: ${reset}.`,
+      errQuota: 'Daily OpenSubtitles download limit reached. Please wait for the quota to reset.',
+      errRateLimit: (retry) => `Too many requests to OpenSubtitles.${retry ? ' Wait ' + retry + 's and try again.' : ' Wait a few seconds and try again.'}`,
+      errNotFoundFile: 'Subtitle file was not found on the server. Try another result.',
+      errNotFoundSearch: 'OpenSubtitles search endpoint not found (404). Please try again later.',
+      errBadRequest: 'Invalid OpenSubtitles request. Check the title or language code.',
+      errServer: (status) => `OpenSubtitles server is temporarily unavailable (${status}). Try again later.`,
+      errNetwork: (stage) => `Network error while ${stage}. Check your connection and try again.`,
+      errTimeout: (stage) => `Request timed out while ${stage}. Please try again.`,
+      errInvalidSearch: 'Server returned an unexpected response while searching. Please try again.',
+      errInvalidLink: 'Server did not return a download link. Try another result.',
+      errInvalidDownload: 'Downloaded subtitle file is empty or invalid. Pick another result.',
+      errGenericStatus: (stage, status) => `Could not ${stage} (HTTP ${status}). Please try again.`,
+      errGeneric: (stage) => `Could not ${stage}. Please try again.`,
+      stageSearchPrep: 'searching subtitles',
+      stageLinkPrep: 'requesting download link',
+      stageDownloadPrep: 'downloading subtitle file',
+      stageSearchVerb: 'search subtitles',
+      stageLinkVerb: 'get download link',
+      stageDownloadVerb: 'download subtitle file'
     }
   };
 
@@ -1540,6 +1586,37 @@
     ['zh-cn', 'Chinese (Simplified)'], ['ja', 'Japanese'], ['ko', 'Korean']
   ];
 
+  function formatOpenSubtitlesError(err) {
+    const code = err?.code;
+    const stage = err?.stage || 'search';
+    const prepKey = stage === 'link' ? 'stageLinkPrep' : stage === 'download' ? 'stageDownloadPrep' : 'stageSearchPrep';
+    const verbKey = stage === 'link' ? 'stageLinkVerb' : stage === 'download' ? 'stageDownloadVerb' : 'stageSearchVerb';
+
+    if (code === 'invalid_key') return { message: t('errInvalidKey'), canChangeKey: true };
+    if (code === 'forbidden') {
+      return stage === 'download'
+        ? { message: t('errForbiddenDownload'), canChangeKey: false }
+        : { message: t('errForbiddenApi'), canChangeKey: true };
+    }
+    if (code === 'quota_exceeded') {
+      return { message: err.resetTime ? t('errQuotaReset', err.resetTime) : t('errQuota'), canChangeKey: false };
+    }
+    if (code === 'rate_limit') return { message: t('errRateLimit', err.retryAfter), canChangeKey: false };
+    if (code === 'not_found') {
+      return { message: t(stage === 'search' ? 'errNotFoundSearch' : 'errNotFoundFile'), canChangeKey: false };
+    }
+    if (code === 'bad_request') return { message: t('errBadRequest'), canChangeKey: false };
+    if (code === 'server_error') return { message: t('errServer', err.status), canChangeKey: false };
+    if (code === 'network') return { message: t('errNetwork', t(prepKey)), canChangeKey: false };
+    if (code === 'timeout') return { message: t('errTimeout', t(prepKey)), canChangeKey: false };
+    if (code === 'invalid_response') {
+      const key = stage === 'link' ? 'errInvalidLink' : stage === 'download' ? 'errInvalidDownload' : 'errInvalidSearch';
+      return { message: t(key), canChangeKey: false };
+    }
+    if (err?.status) return { message: t('errGenericStatus', t(verbKey), err.status), canChangeKey: false };
+    return { message: t('errGeneric', t(verbKey)), canChangeKey: false };
+  }
+
   async function autoFindSubtitles(slot) {
     if (!window.DualSubsAPI) {
       showToast(t('autoFindUnavailable'), true);
@@ -1561,7 +1638,13 @@
           })
           .catch(err => {
             console.error('[DualSubs] OpenSubtitles search failed', err);
-            showToast(t('searchFailedToast', err.message), true);
+            const info = formatOpenSubtitlesError(err);
+            showToast(info.message, true);
+            if (info.canChangeKey) {
+              showApiKeyModal((entered) => {
+                if (entered) window.DualSubsStorage.set(API_KEY_STORAGE_KEY, entered);
+              }, GM_getValue(API_KEY_STORAGE_KEY, apiKey));
+            }
           });
       });
     });
@@ -1673,10 +1756,32 @@
 
   function showSearchResultsPicker(slot, apiKey, results) {
     const { box, close } = createModal(t('resultsTitle', slot.toUpperCase()), true);
+    let currentKey = apiKey;
 
     const status = document.createElement('div');
     status.className = 'ds-modal-status';
     box.appendChild(status);
+
+    const actions = document.createElement('div');
+    actions.className = 'ds-modal-actions';
+
+    const changeKeyBtn = document.createElement('button');
+    changeKeyBtn.type = 'button';
+    changeKeyBtn.className = 'ds-action-btn';
+    changeKeyBtn.style.flex = '0 0 auto';
+    changeKeyBtn.style.display = 'none';
+    changeKeyBtn.appendChild(createIcon('key'));
+    changeKeyBtn.appendChild(document.createTextNode(t('changeApiKey')));
+    changeKeyBtn.onclick = () => {
+      showApiKeyModal((entered) => {
+        if (!entered) return;
+        currentKey = entered;
+        window.DualSubsStorage.set(API_KEY_STORAGE_KEY, entered);
+        changeKeyBtn.style.display = 'none';
+        status.classList.remove('ds-error');
+        status.textContent = '';
+      }, GM_getValue(API_KEY_STORAGE_KEY, currentKey));
+    };
 
     const list = document.createElement('div');
     list.className = 'ds-modal-list';
@@ -1687,8 +1792,9 @@
       row.onclick = async () => {
         status.classList.remove('ds-error');
         status.textContent = t('downloading');
+        changeKeyBtn.style.display = 'none';
         try {
-          const { link, remaining, requests } = await window.DualSubsAPI.requestDownloadLink(apiKey, r.fileId);
+          const { link, remaining, requests } = await window.DualSubsAPI.requestDownloadLink(currentKey, r.fileId);
           const text = await window.DualSubsAPI.fetchText(link);
           const cues = parseSRT(text);
           if (cues.length === 0) {
@@ -1703,21 +1809,24 @@
           }
         } catch (err) {
           console.error('[DualSubs] OpenSubtitles download failed', err);
-          status.textContent = t('downloadFailed', err.message);
+          const info = formatOpenSubtitlesError(err);
+          status.textContent = info.message;
           status.classList.add('ds-error');
+          if (info.canChangeKey) {
+            changeKeyBtn.style.display = 'inline-flex';
+          }
         }
       };
       list.appendChild(row);
     });
     box.appendChild(list);
 
-    const actions = document.createElement('div');
-    actions.className = 'ds-modal-actions';
     const cancelBtn = document.createElement('button');
     cancelBtn.type = 'button';
     cancelBtn.className = 'ds-btn-ghost';
     cancelBtn.textContent = t('cancel');
     cancelBtn.onclick = close;
+    actions.appendChild(changeKeyBtn);
     actions.appendChild(cancelBtn);
     box.appendChild(actions);
   }
